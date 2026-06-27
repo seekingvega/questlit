@@ -8,7 +8,6 @@ symbols:
   - eit.un.to
   - bip.un.to
   - bdt.to
-  - cs.to
   - bb.to
   - mda.to
   - vnp.to
@@ -19,30 +18,41 @@ symbols:
   - grt.un.to
   - wcp.to
   - crt.un.to
+  - ala.to
   - kpt.to
+  - atz.to
+  - rus.to
+  - pow.to
+  - cp.to
+  - cnr.to
   - bep.un.to
   - rei.un.to
   - cpx.to
   - tcs.to
-  - pow.to
   - dol.to
   - atd.to
   - dsg.to
   - cgy.to
-  - ala.to
   - csu.to
-  - atz.to
-  - rus.to
-  - cp.to
-  - cnr.to
   - kbl.to
   - well.to
   - vmet.to
-  - cve.to
   - hbm.to
   - mfi.to
   - lnr.to
   - cpkr.to
   - arg.to
-  - tot.to
   - cfw.to
+  - csh.un.to
+  - adw.a.to
+  - echi.to
+
+symbols_meta:
+  - symbol: csh.un.to
+    caption: buy at 20.00 stop at 19.37
+  - symbol: kbl.to
+    caption: VCP(?) buy around 43.21 with stop at slow EMA
+  - symbol: vmet.to
+    caption: buy at 16.09 stop at 14.95
+  - symbol: hbm.to
+    caption: buy at 33.04 stop at 29.57 (~1k)
