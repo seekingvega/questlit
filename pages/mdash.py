@@ -91,6 +91,7 @@ def _render_symbol_cell(cell, symbol, start_ts, end_ts, interval, cfg, range_str
             rsi_lo=int(cfg["rsi_lo"]),
             height_scale=0.6,
             show_volume=False,
+            show_legend=False,
         )
         if cfg["do_volume_profile"]:
             v_candles = load_candles(
@@ -127,7 +128,7 @@ def main() -> None:
     st.set_page_config(layout="wide", initial_sidebar_state="collapsed")
 
     with st.sidebar:
-        n_cols = st.slider("Columns", min_value=2, max_value=4, value=2)
+        n_cols = st.slider("Columns", min_value=2, max_value=6, value=4)
         charting_config_container = st.expander("Charting", icon=":material/settings:")
 
     cols = st.columns([1, 1, 2, 2])

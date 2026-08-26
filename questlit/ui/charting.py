@@ -559,6 +559,7 @@ def plot_ohlc(
     rsi_lo: int = 30,
     height_scale: float = 1.0,
     show_volume: bool = True,
+    show_legend: bool = True,
 ):
     """Build the standard candlestick + volume (+MACD/RSI/ATR) figure.
 
@@ -577,6 +578,8 @@ def plot_ohlc(
             grid cells (e.g. the mdash page uses ~0.6).
         show_volume: If False, omit the volume subplot row — indicator rows
             (if any) start right below the candle row.
+        show_legend: If False, hide the figure legend (useful for compact
+            grid cells).
 
     Returns:
         A ``plotly.graph_objects.Figure``.
@@ -652,6 +655,7 @@ def plot_ohlc(
         height=int(height * height_scale),
         margin=dict(l=10, r=10, t=50, b=10),
         xaxis_rangeslider_visible=False,
+        showlegend=show_legend,
     )
     return fig
 

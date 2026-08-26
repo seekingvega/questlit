@@ -35,19 +35,16 @@ def test_load_symbol_list_empty_file(tmp_path):
     assert load_symbol_list(str(p)) == []
 
 
-def test_mdash_yaml_has_expected_symbols():
+def test_mdash_yaml_has_symbols():
+    """The watchlist file parses and holds a non-empty, duplicate-free list.
+
+    Content/order is user-editable config, so only the shape is asserted.
+    """
     with open(MDASH_YAML) as f:
         data = yaml.safe_load(f)
-    assert data["symbols"] == [
-        "spy",
-        "qqq",
-        "xiu.to",
-        "xit.to",
-        "xeg.to",
-        "zeb.to",
-        "kilo.to",
-        "btcc.to",
-    ]
+    symbols = data["symbols"]
+    assert symbols and all(isinstance(s, str) for s in symbols)
+    assert len(set(symbols)) == len(symbols)
 
 
 def _ohlcv(n: int = 60) -> pd.DataFrame:
@@ -96,6 +93,13 @@ def test_plot_ohlc_volume_row_toggle():
     assert "Volume" not in trace_names(
         plot_ohlc(df, title="t", symbol="SPY", show_volume=False)
     )
+
+
+def test_plot_ohlc_legend_toggle():
+    df = _ohlcv()
+    assert plot_ohlc(df, title="t", symbol="SPY").layout.showlegend is True
+    fig = plot_ohlc(df, title="t", symbol="SPY", show_legend=False)
+    assert fig.layout.showlegend is False
 
 
 def test_plot_ohlc_no_volume_with_indicators():
