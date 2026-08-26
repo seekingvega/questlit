@@ -51,6 +51,10 @@ HEADERS = {
 }
 
 PAGE_SIZE = 500
+# Single-request ceiling: offset pagination is unreliable (the API breaks ex-date
+# ties inconsistently per request, shuffling rows across page boundaries), so
+# oversized result sets are fetched in one request instead, capped here.
+MAX_RANGE = 10_000
 
 OUTPUT_COLUMNS = [
     "symbol",
@@ -98,6 +102,31 @@ def week_window(timestamp_ms: int) -> tuple[int, int]:
     return start_s, end_s
 
 
+def parse_exchange_list(exchanges: list[str] | None) -> set[str]:
+    """Normalize a list of exchange prefixes to an uppercase set.
+
+    Each list item may itself be comma-separated, so both ``["TSX", "NEO"]``
+    and ``["tsx,neo"]`` normalize to the same set.
+
+    Args:
+        exchanges: Raw exchange prefixes as passed on the CLI; may be ``None``.
+
+    Returns:
+        Uppercase, stripped exchange codes; empty set for ``None``/empty input.
+
+    Examples:
+        >>> sorted(parse_exchange_list(["TSX,neo", " cse "]))
+        ['CSE', 'NEO', 'TSX']
+        >>> parse_exchange_list(None)
+        set()
+    """
+    if not exchanges:
+        return set()
+    return {
+        x.strip().upper() for item in exchanges for x in item.split(",") if x.strip()
+    }
+
+
 def filter_by_exchanges(df: pd.DataFrame, exchanges: list[str] | None) -> pd.DataFrame:
     """Keep only rows whose ``symbol`` exchange prefix is in ``exchanges``.
 
@@ -123,15 +152,26 @@ def filter_by_exchanges(df: pd.DataFrame, exchanges: list[str] | None) -> pd.Dat
     """
     if not exchanges or df.empty:
         return df
-    wanted = {
-        x.strip().upper() for item in exchanges for x in item.split(",") if x.strip()
-    }
+    wanted = parse_exchange_list(exchanges)
     mask = df["symbol"].str.split(":").str[0].str.upper().isin(wanted)
     return df[mask].reset_index(drop=True)
 
 
-def _scan(market: str, family: str, start_s: int, end_s: int) -> list[dict]:
-    """Query one ex-dividend field family, paginating until totalCount is reached."""
+def _scan(
+    market: str,
+    family: str,
+    start_s: int,
+    end_s: int,
+    extra_filters: list[dict] | None = None,
+) -> list[dict]:
+    """Query one ex-dividend field family in a single request.
+
+    Offset pagination is deliberately avoided: with many rows tied on the same
+    ex-date the API orders ties inconsistently per request, so rows shuffle
+    across page boundaries and some are silently dropped. Instead, when the
+    first request reports more rows than it returned, everything is re-fetched
+    in one request sized to ``totalCount`` (capped at ``MAX_RANGE``).
+    """
     ex_date_field = f"dividend_ex_date_{family}"
     columns = [
         "name",
@@ -145,59 +185,63 @@ def _scan(market: str, family: str, start_s: int, end_s: int) -> list[dict]:
         "average_volume_10d_calc",
         "currency",
     ]
-    rows: list[dict] = []
-    offset = 0
-    while True:
+    filters = [
+        {"left": ex_date_field, "operation": "in_range", "right": [start_s, end_s]}
+    ] + (extra_filters or [])
+
+    def fetch(limit: int) -> dict:
         payload = {
             "columns": columns,
-            "filter": [
-                {
-                    "left": ex_date_field,
-                    "operation": "in_range",
-                    "right": [start_s, end_s],
-                }
-            ],
+            "filter": filters,
             "sort": {"sortBy": ex_date_field, "sortOrder": "asc"},
-            "range": [offset, offset + PAGE_SIZE],
+            "range": [0, limit],
         }
         resp = requests.post(
             SCANNER_URL.format(market=market), json=payload, headers=HEADERS, timeout=30
         )
         resp.raise_for_status()
-        body = resp.json()
-        for item in body.get("data", []):
-            (
-                name,
-                desc,
-                amount,
-                ex_ts,
-                pay_ts,
-                yld,
-                close,
-                atr,
-                avg_vol_10d,
-                currency,
-            ) = item["d"]
-            rows.append(
-                {
-                    "symbol": item["s"],
-                    "name": name,
-                    "description": desc,
-                    "dividend_amount": amount,
-                    "ex_date": _to_date(ex_ts),
-                    "payment_date": _to_date(pay_ts),
-                    "div/atr": (amount / atr if amount and atr else None),
-                    "close": close,
-                    "atr": atr,
-                    "avg_dollar_traded_10d": (
-                        int(avg_vol_10d * close) if avg_vol_10d and close else None
-                    ),
-                    "currency": currency,
-                }
+        return resp.json()
+
+    body = fetch(PAGE_SIZE)
+    total = body.get("totalCount", 0)
+    if total > PAGE_SIZE:
+        if total > MAX_RANGE:
+            logger.warning(
+                f"{family}: {total} rows exceed MAX_RANGE={MAX_RANGE}; result truncated"
             )
-        offset += PAGE_SIZE
-        if offset >= body.get("totalCount", 0) or not body.get("data"):
-            break
+        body = fetch(min(total, MAX_RANGE))
+
+    rows: list[dict] = []
+    for item in body.get("data", []):
+        (
+            name,
+            desc,
+            amount,
+            ex_ts,
+            pay_ts,
+            yld,
+            close,
+            atr,
+            avg_vol_10d,
+            currency,
+        ) = item["d"]
+        rows.append(
+            {
+                "symbol": item["s"],
+                "name": name,
+                "description": desc,
+                "dividend_amount": amount,
+                "ex_date": _to_date(ex_ts),
+                "payment_date": _to_date(pay_ts),
+                "div/atr": (amount / atr if amount and atr else None),
+                "close": close,
+                "atr": atr,
+                "avg_dollar_traded_10d": (
+                    int(avg_vol_10d * close) if avg_vol_10d and close else None
+                ),
+                "currency": currency,
+            }
+        )
     return rows
 
 
@@ -213,6 +257,9 @@ def get_dividend_calendar(
     start: date | None = None,
     end: date | None = None,
     timestamp_ms: int | None = None,
+    exchanges: list[str] | None = None,
+    stocks_only: bool = False,
+    primary_only: bool = False,
 ) -> pd.DataFrame:
     """Fetch stocks going ex-dividend in a date window from TradingView.
 
@@ -222,6 +269,10 @@ def get_dividend_calendar(
         end: Window end date (inclusive). Defaults to ``start + 6 days``.
         timestamp_ms: Alternative to start/end — the ``timestamp`` param from a
             TradingView dividend-calendar URL (unix milliseconds, selects a week).
+        exchanges: Exchange codes (e.g. ``["TSX", "TSXV"]``) filtered server-side;
+            ``None`` keeps all exchanges in the market.
+        stocks_only: Keep only ``type == "stock"`` rows (drops funds/ETFs).
+        primary_only: Keep only primary listings (drops cross-listings).
 
     Returns:
         DataFrame with one row per symbol/ex-date: ``symbol``, ``name``,
@@ -258,8 +309,24 @@ def get_dividend_calendar(
             - 1
         )
 
-    rows = _scan(market, "recent", start_s, end_s) + _scan(
-        market, "upcoming", start_s, end_s
+    extra_filters: list[dict] = []
+    if exchanges:
+        extra_filters.append(
+            {
+                "left": "exchange",
+                "operation": "in_range",
+                "right": sorted(parse_exchange_list(exchanges)),
+            }
+        )
+    if stocks_only:
+        extra_filters.append({"left": "type", "operation": "equal", "right": "stock"})
+    if primary_only:
+        extra_filters.append(
+            {"left": "is_primary", "operation": "equal", "right": True}
+        )
+
+    rows = _scan(market, "recent", start_s, end_s, extra_filters) + _scan(
+        market, "upcoming", start_s, end_s, extra_filters
     )
     df = pd.DataFrame(rows, columns=OUTPUT_COLUMNS)
     if not df.empty:
@@ -287,8 +354,15 @@ def main(
         None,
         help="keep only these exchange prefixes, e.g. TSX,NEO — repeatable or comma-separated",
     ),
+    stocks_only: bool = typer.Option(
+        False, help="keep only common stocks (drops funds/ETFs, server-side)"
+    ),
+    primary_only: bool = typer.Option(
+        False, help="keep only primary listings (drops cross-listings, server-side)"
+    ),
     sorted: bool = False,
     min_dollar_traded: int = 100,
+    top_n: int = None,
 ) -> None:
     """Print stocks going ex-dividend in a date window from TradingView."""
     df = get_dividend_calendar(
@@ -296,6 +370,9 @@ def main(
         start=start.date() if start else None,
         end=end.date() if end else None,
         timestamp_ms=timestamp,
+        exchanges=exchanges,
+        stocks_only=stocks_only,
+        primary_only=primary_only,
     )
     title = f"Ex-Dividend Calendar ({country.upper()})"
     if exchanges:
@@ -309,6 +386,7 @@ def main(
 
     df = df.sort_values(by=["div/atr"], ascending=False) if sorted else df
     df = df[df["avg_dollar_traded_10d"] > min_dollar_traded]
+    df = df.head(top_n) if top_n else df
     console.print(df_to_rich_table(df, title=title))
     logger.info(f"{len(df)} rows")
     return df
