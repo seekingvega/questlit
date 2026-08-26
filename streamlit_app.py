@@ -13,6 +13,11 @@ def main() -> None:
         [
             st.Page("pages/welcome.py", title="welcome"),
             st.Page(
+                "pages/mdash.py",
+                title="mdash",
+                icon=":material/monitoring:",
+            ),
+            st.Page(
                 "pages/dashboard.py",
                 title="Overview",
                 icon=":material/dashboard:",

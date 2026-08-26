@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 
 import streamlit as st
+import yaml
 
 from questlit.questrade import QuestradeClient
 
@@ -75,6 +76,25 @@ def load_candles(
     return QuestradeClient().get_candles(
         symbol, start_time=start_time, end_time=end_time, interval=interval
     )
+
+
+@st.cache_data(ttl=60)
+def load_symbol_list(path: str, key: str = "symbols") -> list:
+    """Load a list of symbols (or symbol metadata) from a YAML watchlist file.
+
+    Args:
+        path: Path to the YAML file, relative to the app's working directory
+            (the repo root, where ``streamlit run`` is launched), e.g.
+            ``asset/shortlist.yaml`` or ``asset/mdash.yaml``.
+        key: Top-level key to read from the file. Defaults to ``symbols``.
+
+    Returns:
+        The list under ``key`` (empty if the key is absent or the file is
+        empty).
+    """
+    with open(path) as f:
+        data = yaml.safe_load(f) or {}
+    return data.get(key, [])
 
 
 @st.cache_data(ttl="1d")

@@ -1,25 +1,7 @@
 import streamlit as st
-import yaml
 
 from questlit.ui.controls import tv_url
-
-
-@st.cache_data(ttl=60)
-def load_shortlist(
-    key: str = "symbols", path: str = "asset/shortlist.yaml"
-) -> list[str]:
-    """Load the watchlist symbols from a shortlist YAML file.
-
-    Args:
-        path: Path to the shortlist file, relative to the app's working
-            directory (the repo root, where ``streamlit run`` is launched).
-
-    Returns:
-        The list of symbols under the file's ``symbols:`` key (empty if absent).
-    """
-    with open(path) as f:
-        data = yaml.safe_load(f) or {}
-    return data.get(key, [])
+from questlit.ui.data import load_symbol_list
 
 
 def candle_url(symbol: str) -> str:
@@ -43,8 +25,8 @@ def main():
     shortlist_container = cols[0].expander("shortlist", expanded=True)
 
     with shortlist_container:
-        sym_help = load_shortlist("symbols_meta")
-        for symbol in load_shortlist():
+        sym_help = load_symbol_list("asset/shortlist.yaml", key="symbols_meta")
+        for symbol in load_symbol_list("asset/shortlist.yaml"):
             r_col, m_col, l_col = st.columns(3)
             r_col.page_link(
                 candle_url(symbol),
