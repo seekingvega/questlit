@@ -127,36 +127,6 @@ def parse_exchange_list(exchanges: list[str] | None) -> set[str]:
     }
 
 
-def filter_by_exchanges(df: pd.DataFrame, exchanges: list[str] | None) -> pd.DataFrame:
-    """Keep only rows whose ``symbol`` exchange prefix is in ``exchanges``.
-
-    The ``symbol`` column is ``EXCHANGE:TICKER`` (e.g. ``TSX:NOVO``). Matching is
-    case-insensitive, and each list item may itself be comma-separated, so both
-    ``["TSX", "NEO"]`` and ``["tsx,neo"]`` select the same rows.
-
-    Args:
-        df: Calendar DataFrame with a ``symbol`` column.
-        exchanges: Exchange prefixes to keep; ``None`` or empty returns ``df`` unchanged.
-
-    Returns:
-        Filtered DataFrame with the index reset.
-
-    Examples:
-        >>> df = pd.DataFrame({"symbol": ["TSX:A", "NEO:B", "CSE:C"]})
-        >>> filter_by_exchanges(df, None)["symbol"].tolist()
-        ['TSX:A', 'NEO:B', 'CSE:C']
-        >>> filter_by_exchanges(df, ["tsx"])["symbol"].tolist()
-        ['TSX:A']
-        >>> filter_by_exchanges(df, ["TSX,neo"])["symbol"].tolist()
-        ['TSX:A', 'NEO:B']
-    """
-    if not exchanges or df.empty:
-        return df
-    wanted = parse_exchange_list(exchanges)
-    mask = df["symbol"].str.split(":").str[0].str.upper().isin(wanted)
-    return df[mask].reset_index(drop=True)
-
-
 def _scan(
     market: str,
     family: str,
@@ -376,9 +346,6 @@ def main(
     )
     title = f"Ex-Dividend Calendar ({country.upper()})"
     if exchanges:
-        total = len(df)
-        df = filter_by_exchanges(df, exchanges)
-        logger.info(f"exchange filter kept {len(df)} of {total} rows")
         title = f"Ex-Dividend Calendar ({country.upper()} — {', '.join(exchanges)})"
     if df.empty:
         logger.warning("No ex-dividend entries found in the window.")
