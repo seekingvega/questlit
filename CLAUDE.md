@@ -31,6 +31,7 @@ QuestLit is a Streamlit web app for sharing a portfolio and visualizing trades a
     - `uv run pytest` — run the test suite (configured via `[tool.pytest.ini_options]` in `pyproject.toml`).
     - `uv run python scripts/tv_dividend_calendar.py --help` — the TradingView ex-dividend / special-dividend screen (see Scripts below).
 - `/div-screen` (`.claude/commands/div-screen.md`) — weekly slash command that runs the special-dividend screen and annotates the hits.
+- `/fund-yield-screen` (`.claude/commands/fund-yield-screen.md`) — finds high-distribution securities that are weak on the daily chart but turning up on the weekly.
 
 ## Modules
 
@@ -54,9 +55,17 @@ QuestLit is a Streamlit web app for sharing a portfolio and visualizing trades a
   - Notable options: `--days-ahead N` (today..today+N), `--min-div-atr`, `--fq-mult` / `--fy-mult`, `--stocks-only`, `--exclude .PR.,.PF.`, `--links` + `--app-url`, `--format table|csv`, `--sorted` (special flag first, then div/atr desc).
   - **Do not pass `--primary-only` for this screen** — TradingView marks the illiquid ORC.A as primary and the liquid ORC.B as not, which would hide the case the screen was built for. `--stocks-only` is likewise load-bearing: cash/money-market ETFs have a near-zero ATR and flood the div/atr ranking.
 
+- `scripts/tv_fund_yield_screen.py` — **run as a module**: `uv run python -m scripts.tv_fund_yield_screen`. It imports `questlit` and `scripts.tv_dividend_calendar`, and the project is not installed in the venv, so invoking it by path puts `scripts/` on `sys.path` instead of the repo root and every import fails. Screens high-distribution Canadian funds and stocks for an Elder triple-screen entry: daily MACD histogram below `--daily-hist-max` (weak now), weekly MACD histogram above the prior bar (turning up), weekly `market_classification` == `trending-up` (trend is up). Output is strict — a row prints only if all three hold — and a funnel line goes to stderr so an empty result is distinguishable from a broken run.
+  - Both histogram tests are divided by the ATR of their own timeframe (`dh_norm`, `wh_norm`); a raw MACD histogram is not comparable across price levels. Default 0.0 for each reduces to a sign test.
+  - **The yield gate must precede the div/atr ranking.** Unfiltered, 11 of the top 12 Canadian funds by div/atr are money-market funds, whose ~0.02% daily range owns the denominator. Hence `--min-yield 7.0`, higher than the rate-relative floor `docs/trade_ideas.md` argues for, plus `--max-yield 15.0` to drop the capital-destroying cohort.
+  - Two stages: one bulk scanner call, then Questrade weekly candles for the top `--momentum-top` candidates. Stage 2 exists because `MACD.hist|1W[1]` returns null — the previous-bar syntax does not combine with a timeframe suffix — so a weekly turn cannot be read from the snapshot.
+  - **Questrade does not use the `.NE` suffix**; NEO-listed names resolve as `.TO`. `dedupe_listings` prefers TSX over TSXV/CSE/NEO, and `questrade_candidates` falls back `.NE` → `.TO` → bare. Dedupe is by ticker, never company, so ORC.A and ORC.B both survive.
+  - Helpers: `classify_security` (split-corp / CEF / ETF / stock), `dedupe_listings`, `questrade_candidates`, `weekly_momentum`, `scan_high_yield`, `annotate_scan`.
+
 ## Docs
 
 - `docs/special_dividend_screen.md` — reference for the special-dividend screen: what it looks for, what `dps_fq` / `dps_fy` mean and how payment frequency changes them, the flag rule with worked examples (ORC.B, Frontera, BCE, Exchange Income, Fairfax), the eight cases where the rule breaks, the data gotchas (`is_primary`, liquidity drift, funds, prefs, symbol mapping) and the weekly manual-check workflow.
+- `docs/fund_yield_screen.md` — reference for the fund-yield screen: the Elder triple-screen logic, why the histogram thresholds are ATR-normalised, why the yield gate must run before the div/atr ranking (with the 11-of-12 money-market evidence), why stage 2 needs Questrade, the `.NE` symbol trap, the security classification, how to read the funnel line, and what the screen deliberately does not check.
 - `docs/trade_ideas.md` — running log of researched-but-unbuilt trade ideas, each with thesis, evidence, data gaps and what building it would take. Currently three: high-distribution funds (rate-relative yield floor, the yield/return cliff at ~15%, why a headline yield is not a return); the split-corp distribution-suspension reversal (the $15 NAV covenant, leverage and decline-to-trigger per fund, the missing-NAV problem); and US closed-end fund discount capture (z-scores vs the fund's own history, the 27 term funds whose wind-up date forces convergence, distribution coverage). Ends with a **data-source appendix** covering the TradingView scanner (which yield field works for which security type, why `dividends_yield` is trailing, what is null for funds and split corps) and the free CEFConnect JSON endpoint `https://www.cefconnect.com/api/v3/dailypricing` (360 US CEFs daily with NAV, discount and z-scores — the only NAV source found, since TradingView has none for any closed-end fund). Read that appendix before probing either API again.
 
 ## Guidelines

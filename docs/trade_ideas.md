@@ -115,13 +115,30 @@ The instructive case is MSTE, the Harvest fund writing calls on MicroStrategy. I
 Rule of thumb: **the yield tells you nothing about expected return.** It is your own net
 asset value handed back to you.
 
-### If this were built
+### Status: built, as `/fund-yield-screen`
 
-A `/fund-yield` screen, sibling to `/div-screen`, would: filter `type == "fund"` with a
-rate-relative yield floor; compute forward yield from the last distribution and compare it
-to the trailing yield to detect a collapsing payout; add one-year price return; and rank
-inside the 7-15% band. **Deliberately not built** — the research is here so the decision
-can be made later.
+This idea graduated into a tool. See [fund_yield_screen.md](fund_yield_screen.md) and
+`scripts/tv_fund_yield_screen.py`. Rather than ranking on yield alone it adds an entry
+filter: a candidate must be **weak on the daily chart but turning up on the weekly**, which
+is Elder triple-screen logic.
+
+The built version departs from the research above in two deliberate ways, both worth
+remembering when reading this section:
+
+- **The yield floor is a flat 7%, not rate-relative.** The argument above for risk-free plus
+  a spread still holds for a pure yield screen. But the built screen ranks on div/ATR, and
+  that ranking needs the gate to do a second job: at 4.4% the top of the list is CLO,
+  ultra-short bond and TIPS funds with a 0.08% to 0.18% daily range. Those are fine holdings
+  and hopeless momentum candidates, because there is no signal in a flat line.
+- **div/ATR is kept as the ranking metric**, at the user's preference, despite the finding
+  below that it is dominated by low-volatility names. The yield gate running first is what
+  makes it workable.
+
+The 15% ceiling is applied as a hard filter, so the cliff cohort never appears.
+
+Still not built, and still worth doing: the **forward-versus-trailing yield comparison** to
+detect a collapsing payout. The screen currently says nothing about whether a distribution
+is earned or returned capital.
 
 ---
 
