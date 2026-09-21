@@ -8,9 +8,9 @@ redoing the legwork.
 One idea has already graduated into a working tool: see
 [special_dividend_screen.md](special_dividend_screen.md).
 
-All figures below are a **single snapshot** taken 2026-09-11 to 2026-09-18, verified live
-against the TradingView scanner API and the Questrade API. They are not backtests. Treat
-every number as evidence of a pattern, not as a current quote.
+All figures below are a **single snapshot** taken 2026-09-11 to 2026-09-21, verified live
+against the TradingView scanner API, the Questrade API and CEFConnect. They are not
+backtests. Treat every number as evidence of a pattern, not as a current quote.
 
 ---
 
@@ -265,6 +265,169 @@ Sources: [Quadravest DFN fund features](https://www.quadravest.com/dfn-fund-feat
 
 ---
 
+## Idea 3 — US closed-end fund discount capture
+
+**Thesis.** A closed-end fund has a fixed share count, so its price floats free of the
+value of what it holds. Buying below net asset value and being repaid at net asset value
+is the oldest special situation there is. The catch is that a discount alone is worthless
+as a signal, so the work is in finding the ones with a reason to close.
+
+This is the best-instrumented of the three ideas here, by a wide margin, because of one
+data source.
+
+### The unlock: CEFConnect publishes the whole universe as JSON
+
+TradingView has **no net asset value for any closed-end fund** — verified null across all
+395 US and all 60 Canadian ones. That is the same wall that blocks Idea 2.
+
+CEFConnect serves the entire US universe from a free, unauthenticated endpoint:
+
+```
+GET https://www.cefconnect.com/api/v3/dailypricing
+```
+
+360 funds, updated daily, ~620 KB of JSON. Field list is in the appendix. It carries
+current discount, the fund's own 52-week average discount, **z-scores over 3/6/12 months**,
+net asset value with publication date, distribution rate on both price and net asset value,
+earnings per share, a managed-distribution flag, a **term flag** marking a hard wind-up
+date, leverage, expenses, and returns measured on price *and* on net asset value.
+
+That last pairing is the whole game. Return on net asset value is what the manager earned;
+return on price is what you got. The gap between them is the discount moving.
+
+### Canada is a dead end for this idea
+
+Only 43 non-split-corp closed-end funds trade in Canada, and the liquid ones are not income
+funds. The list is dominated by Sprott physical commodity trusts (uranium, silver, gold,
+platinum), crypto funds, two restaurant royalty funds and a couple of PIMCO vehicles.
+Canoe EIT Income Fund (`eit.un.to`, already in `asset/shortlist.yaml`) and Canadian General
+Investments are the only classic income/discount names. There is no Canadian equivalent of
+the CEFConnect dataset. **If this gets pursued, it is a US trade.**
+
+### A discount is not a signal
+
+As of 2026-09-18: **315 of 360 funds trade below net asset value, median discount −8.56%.**
+Trading at a discount is the normal resting state of a closed-end fund. Many have sat at
+one for decades without ever closing it. Screening on "cheapest discount" selects for
+permanently cheap funds, which is the closed-end version of a value trap.
+
+### The z-score is the metric, but do not anchor it at zero
+
+The useful measure is the discount against the fund's *own* history, which CEFConnect
+supplies directly as `ZScore1Yr` / `ZScore6M` / `ZScore3M`.
+
+| ZScore1Yr across the universe | Value |
+|---|---|
+| Median | **−1.00** |
+| 25th percentile | −1.73 |
+| Minimum | −3.81 |
+| Maximum | +3.16 |
+
+**The median fund sits a full standard deviation below its own average discount.** The
+whole sector is out of favour. So a fund at −2.0 is only about one deviation cheap
+*relative to its peers*, not two. Anchoring at zero would make half the universe look like
+a screaming buy. Any screen built on this must compare each z-score to the universe median
+of the day, not to zero.
+
+### Term funds are the cleanest structure in the dataset
+
+27 funds carry `Term == True`, a hard wind-up date at which holders receive net asset value
+and the discount must converge to zero. That is a defined-maturity discount capture —
+structurally the same bet as Idea 2, but with *guaranteed* convergence rather than a soft
+covenant that may never trip.
+
+Liquid term funds at the widest discounts, 2026-09-18:
+
+| Ticker | Fund | Discount | 52wk avg | Z(1yr) | Yield on price | Expenses |
+|---|---|---|---|---|---|---|
+| BTX | BlackRock Tech and Private Equity Term | −12.30% | −13.81% | +0.70 | 7.18% | 1.46% |
+| PDX | PIMCO Dynamic Income Strategy | −11.47% | −9.81% | −1.23 | 7.74% | 3.01% |
+| WDI | Western Asset Diversified Income | −10.93% | −5.05% | −2.82 | 14.49% | 4.25% |
+| OPP | RiverNorth/DoubleLine Strategic Opps | −10.76% | −8.70% | −1.33 | 15.32% | 2.80% |
+| TBLD | Thornburg Income Builder Opps | −10.64% | −5.83% | −3.47 | 6.05% | 1.62% |
+| BMEZ | BlackRock Health Sciences Term | −10.18% | −10.96% | +0.58 | 8.00% | 1.37% |
+| BSTZ | BlackRock Science and Technology Term | −8.86% | −9.54% | +0.39 | 6.72% | 1.35% |
+
+Note that a wide discount with a *positive* z-score (BTX, BMEZ, BSTZ) means the fund is at
+its normal discount, not a dislocated one. For a term fund that is still fine — the
+convergence is structural, not sentiment-driven — but it is a different trade from the
+mean-reversion names.
+
+### Distribution coverage separates income from liquidation
+
+Of 350 liquid funds: **229 fully cover the distribution from earnings, 68 partly, and 46
+have negative earnings** — paying entirely out of capital. Funds with a managed
+distribution policy, a fixed payout regardless of what the portfolio earns, show materially
+weaker coverage than the rest (median 1.22 vs 3.77 on the same ratio).
+
+The trap list is the same illusion as the single-stock covered-call ETFs in Idea 1, in a
+different wrapper:
+
+| Ticker | Fund | Yield on price | Discount | Earnings | Managed dist. |
+|---|---|---|---|---|---|
+| GGT | Gabelli Multimedia | 24.24% | **+13.47%** | negative | no |
+| CRF | Cornerstone Total Return | 23.21% | **+1.16%** | negative | yes |
+| CLM | Cornerstone Strategic Investment | 23.14% | **+1.61%** | negative | yes |
+| RIV | RiverNorth Opportunities | 14.88% | −10.15% | negative | yes |
+| IFN | Aberdeen India | 13.55% | −11.29% | negative | yes |
+
+The first three trade at a **premium**. You are paying above asset value for a fund that is
+shredding itself to hand you your own money.
+
+**Caveat on the coverage metric.** I verified that `CurrentDistribution` is per payment —
+amount × frequency ÷ price reproduces `DistributionRatePrice` with a median error of 0.000
+points. But `EarningsPerShare` is on some other period: annualising it the same way gives
+an implausible 26.5% median earnings yield against an 8.5% median distribution rate, so it
+is probably quarterly or trailing-twelve-month. **Therefore `EPS / CurrentDistribution` is
+reliable in sign only, not in magnitude.** Negative earnings is unambiguous, and that is
+the part that matters.
+
+### A candidate setup list, for shape only
+
+Wide discount versus own history (z ≤ −2.0) *and* positive earnings, liquid, 2026-09-18:
+
+| Ticker | Fund | Discount | 52wk avg | Z(1yr) | Yield | Expenses |
+|---|---|---|---|---|---|---|
+| ACP | abrdn Income Credit Strategies | −11.76% | −5.55% | −3.81 | 14.19% | 3.94% |
+| FPF | First Trust Interm Dur Pref & Income | −9.16% | −5.50% | −3.47 | 9.90% | 4.20% |
+| TBLD | Thornburg Income Builder Opps | −10.64% | −5.83% | −3.47 | 6.05% | 1.62% |
+| JPC | Nuveen Pref & Income Opps | −6.08% | −0.36% | −3.31 | 10.55% | 4.67% |
+| FT | Franklin Universal Trust | −12.17% | −8.35% | −3.00 | 6.93% | 2.99% |
+
+Note the expense ratios. Several of these charge 4%+, which on a leveraged fund includes
+borrowing cost. A 6-point discount closing is one year of fees at that rate.
+
+### How this compares to the other two ideas
+
+| | Idea 2, split corps | Idea 3, US CEFs |
+|---|---|---|
+| Trigger | $15 covenant, soft, may never trip | Wind-up date, hard, on 27 term funds |
+| Data source | Scrape 14 sponsor pages | One JSON call |
+| NAV freshness | Twice monthly | Daily |
+| Liquid universe | 14 | 350 |
+| History for timing | Must be built | Z-scores supplied |
+| Market | Canadian, familiar | US, currency exposure |
+
+### Open research directions
+
+1. **Backtest discount mean reversion.** Does a z-score below −2, adjusted for the universe
+   median that day, actually predict excess return over the following 3-12 months? The
+   endpoint is a daily snapshot, so this needs a capture job running forward, or a
+   historical source.
+2. **Term-fund convergence maths.** For each term fund, compute annualised return from
+   discount convergence alone given its wind-up date, and compare to the expense ratio.
+   That is a near-closed-form expected return and the most defensible number in this whole
+   document.
+3. **Check whether the endpoint has siblings.** A pricing-history or distribution-history
+   route would remove the need to capture snapshots forward.
+4. **Currency and tax.** US CEF distributions to a Canadian holder carry withholding that
+   differs by account type. A 14% yield is not 14% in a taxable account. Work out the real
+   after-tax figure before sizing anything.
+
+Sources: [CEFConnect](https://www.cefconnect.com/), [CEFData PSLV profile](https://cefdata.com/funds/pslv/)
+
+---
+
 ## Appendix — data-source notes
 
 Hard-won facts about the two APIs. This section exists to save a future session the probing.
@@ -325,3 +488,51 @@ TradingView within about 1%:
 Useful as an independent cross-check, but it needs one call per symbol, so TradingView
 remains the right tool for bulk screening. `get_candles` is what produced the total-return
 figures in Idea 1.
+
+### CEFConnect (`GET https://www.cefconnect.com/api/v3/dailypricing`)
+
+Free, unauthenticated, no key. Returns a JSON array of ~360 US closed-end funds, one object
+per fund, about 620 KB. Send a browser `User-Agent` and a `Referer: https://www.cefconnect.com/`
+header — without them the request still worked in testing, but the site 302s other paths to
+an error page, so be defensive.
+
+Sibling paths that do **not** work: anything under `/api/v3/DailyPricing.asmx/...` or
+`/api/v3/FundSearch.asmx/...` returns a 302 to a 404 page. The lowercase `dailypricing`
+route is the one that responds.
+
+Fields worth knowing, grouped by what they are for:
+
+| Purpose | Fields |
+|---|---|
+| Identity | `Ticker`, `Name`, `Cusip`, `NavTicker`, `SponsorName`, `CategoryName`, `Strategy` |
+| Discount | `Discount`, `Discount52WkAvg`, `ZScore1Yr`, `ZScore6M`, `ZScore3M`, `ZScoreDate`, `IsDiscountBelow52WkAvg` |
+| Value | `NAV`, `NAVPublished`, `Price`, `PriceChange`, `Price52WkAvg`, `IsPriceBelow52WkAvg` |
+| Distribution | `DistributionRatePrice`, `DistributionRateNAV`, `CurrentDistribution`, `DistributionAmtUSD`, `DistributionFrequency`, `DistributionDate`, `IsManagedDistribution`, `UNIIPerShare` |
+| Coverage | `EarningsPerShare` (see the sign-only caveat in Idea 3) |
+| Structure | `Term` (hard wind-up date), `IsLeveraged`, `LeverageRatioPercentage`, `InceptionDate`, `InceptionPrice` |
+| Size and cost | `TotalAssetsUSDm`, `MarketCapUSDm`, `AvgDailyVolume`, `ExpenseRatio` |
+| Performance | `ReturnOnNAV` / `ReturnOnPrice`, `YTDRetOnNav` / `YTDRetOnPrice`, `Yr3RetOnNav` / `Yr3RetOnPrice`, `Yr5RetOnNav` / `Yr5RetOnPrice` |
+| Fixed income only | `AverageCoupon`, `AverageWeightedMaturity`, `AvgBondPrice`, `EffDurationLevAdj`, `AMTPercentage`, `PrerefundedPercentage` |
+
+Verified unit conventions:
+
+- `CurrentDistribution` is **per payment**, not annual. `CurrentDistribution × frequency ÷ Price`
+  reproduces `DistributionRatePrice` with a median absolute error of 0.000 points across the
+  universe, so `DistributionFrequency` maps cleanly to 12 / 4 / 2 / 1.
+- `EarningsPerShare` is **not** per payment. Annualising it the same way gives a 26.5% median
+  earnings yield against an 8.5% median distribution rate, so it is quarterly or trailing
+  twelve months. Use it for its sign, never for a coverage multiple.
+- `Discount` is already a percentage, negative for a discount. `nav_discount_premium` in
+  TradingView, by contrast, is a fraction — do not mix the two conventions.
+
+It is a **daily snapshot with no history**, apart from the 52-week averages and z-scores baked
+into each row. Any backtest needs snapshots captured forward, or another source.
+
+### What is NOT available anywhere checked
+
+- **Net asset value for Canadian closed-end funds and split corps.** Null in TradingView for
+  all 60. CEFConnect is US-listed only. The sponsors publish it per fund page, JavaScript-
+  rendered, roughly twice monthly. There is no consolidated Canadian source.
+- **Dividend declaration / announcement dates**, in any source checked. This is why the
+  special-dividend screen cannot test the announcement-day reaction; see
+  [special_dividend_screen.md](special_dividend_screen.md) §2.
