@@ -12,13 +12,22 @@ Usage:
     uv run python scripts/tv_dividend_calendar.py --country ca --timestamp 1786946400000
     uv run python scripts/tv_dividend_calendar.py --country hk --start 2026-08-24 --end 2026-08-30
     uv run python scripts/tv_dividend_calendar.py --country ca --exchanges TSX,NEO
+    uv run python scripts/tv_dividend_calendar.py --days-ahead 14 --exclude .PR.,.PF. \
+        --min-dollar-traded 10000 --min-div-atr 1.5 --sorted --links --format csv
+
+Special-dividend detection: TradingView has no "special" flag, so the upcoming
+amount is compared against the company's regular dividends-per-share run rate
+(``dps_common_stock_prim_issue_fq`` / ``_fy``). See ``docs/special_dividend_screen.md``
+for the rule, worked examples, and the cases where it breaks.
 """
 
 from __future__ import annotations
 
 import sys
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlencode
 
+import numpy as np
 import pandas as pd
 import requests
 import typer
@@ -66,8 +75,39 @@ OUTPUT_COLUMNS = [
     "div/atr",
     "close",
     "atr",
+    "atr%",
     "avg_dollar_traded_10d",
     "currency",
+    "dps_fq",
+    "dps_fy",
+    "type",
+]
+
+# Questrade ticker suffix per TradingView exchange prefix (inverse of
+# ``questlit.ui.controls.tv_url``).
+TV_TO_QT_SUFFIX = {
+    "TSX": ".TO",
+    "TSXV": ".VN",
+    "NEO": ".NE",
+    "CSE": ".CN",
+}
+
+SPECIAL_ORDER = {"yes": 0, "unknown": 1, "no": 2}
+
+# The rich table folds long cells, so only a readable subset is displayed;
+# ``--format csv`` still emits every column in OUTPUT_COLUMNS.
+TABLE_COLUMNS = [
+    "symbol",
+    "description",
+    "dividend_amount",
+    "ex_date",
+    "payment_date",
+    "div/atr",
+    "div/dps_fq",
+    "div/dps_fy",
+    "special",
+    "avg_dollar_traded_10d",
+    "qt_symbol",
 ]
 
 
@@ -102,29 +142,243 @@ def week_window(timestamp_ms: int) -> tuple[int, int]:
     return start_s, end_s
 
 
-def parse_exchange_list(exchanges: list[str] | None) -> set[str]:
-    """Normalize a list of exchange prefixes to an uppercase set.
+def parse_csv_list(items: list[str] | None) -> set[str]:
+    """Normalize a list of CLI values to an uppercase set.
 
     Each list item may itself be comma-separated, so both ``["TSX", "NEO"]``
     and ``["tsx,neo"]`` normalize to the same set.
 
     Args:
-        exchanges: Raw exchange prefixes as passed on the CLI; may be ``None``.
+        items: Raw values as passed on the CLI; may be ``None``.
 
     Returns:
-        Uppercase, stripped exchange codes; empty set for ``None``/empty input.
+        Uppercase, stripped values; empty set for ``None``/empty input.
 
     Examples:
-        >>> sorted(parse_exchange_list(["TSX,neo", " cse "]))
+        >>> sorted(parse_csv_list(["TSX,neo", " cse "]))
         ['CSE', 'NEO', 'TSX']
-        >>> parse_exchange_list(None)
+        >>> parse_csv_list(None)
         set()
     """
-    if not exchanges:
+    if not items:
         return set()
-    return {
-        x.strip().upper() for item in exchanges for x in item.split(",") if x.strip()
-    }
+    return {x.strip().upper() for item in items for x in item.split(",") if x.strip()}
+
+
+def exclude_symbol_patterns(
+    df: pd.DataFrame, patterns: list[str] | None
+) -> pd.DataFrame:
+    """Drop rows whose ticker contains any of the given substrings.
+
+    Matching is a case-insensitive plain-substring test against the ticker part
+    of ``symbol`` (after ``EXCHANGE:``). Note that a short pattern matches any
+    ticker containing it — ``.U`` also drops ``.UN`` and ``.US`` names.
+
+    Args:
+        df: Calendar DataFrame with a ``symbol`` column.
+        patterns: Substrings to exclude, e.g. ``[".PR.", ".UN"]``; each item may
+            be comma-separated. ``None`` or empty returns ``df`` unchanged.
+
+    Returns:
+        Filtered DataFrame with the index reset.
+
+    Examples:
+        >>> df = pd.DataFrame({"symbol": ["TSX:BCE.PR.K", "TSX:SRU.UN", "TSX:SMVP.U", "TSX:BCE"]})
+        >>> exclude_symbol_patterns(df, None)["symbol"].tolist()
+        ['TSX:BCE.PR.K', 'TSX:SRU.UN', 'TSX:SMVP.U', 'TSX:BCE']
+        >>> exclude_symbol_patterns(df, [".pr."])["symbol"].tolist()
+        ['TSX:SRU.UN', 'TSX:SMVP.U', 'TSX:BCE']
+        >>> exclude_symbol_patterns(df, [".U"])["symbol"].tolist()
+        ['TSX:BCE.PR.K', 'TSX:BCE']
+    """
+    if not patterns or df.empty:
+        return df
+    tickers = df["symbol"].str.split(":").str[1].str.upper()
+    mask = pd.Series(False, index=df.index)
+    for pattern in parse_csv_list(patterns):
+        mask |= tickers.str.contains(pattern, regex=False)
+    return df[~mask].reset_index(drop=True)
+
+
+def _missing(value: float | None) -> bool:
+    """True when a DPS figure carries no usable run rate (None/NaN/<= 0).
+
+    Examples:
+        >>> _missing(None), _missing(0), _missing(float("nan")), _missing(0.1)
+        (True, True, True, False)
+    """
+    if value is None:
+        return True
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return True
+    return value != value or value <= 0
+
+
+def special_flag(
+    amount: float | None,
+    dps_fq: float | None,
+    dps_fy: float | None,
+    fq_mult: float = 2.0,
+    fy_mult: float = 1.2,
+) -> str:
+    """Classify a dividend as special by comparing it to the regular run rate.
+
+    ``dps_fq`` sums the dividends paid over the company's last fiscal *quarter*
+    and ``dps_fy`` over its last fiscal *year*, so a normal payment of any
+    frequency sits at or below 1x its quarterly run rate. A payment that is a
+    multiple of it is out of rhythm — the signature of a special dividend.
+
+    The quarterly figure is the sharper test, so it wins when present; ``fy`` is
+    only a fallback for annual/irregular payers that reported no dividend last
+    quarter. ``fy_mult`` must exceed 1.0 or every annual payer looks special.
+
+    Args:
+        amount: The single upcoming/recent dividend from the calendar.
+        dps_fq: Dividends per share over the last fiscal quarter.
+        dps_fy: Dividends per share over the last fiscal year.
+        fq_mult: Multiple of ``dps_fq`` at which a payment counts as special.
+        fy_mult: Multiple of ``dps_fy`` used when ``dps_fq`` is unavailable.
+
+    Returns:
+        ``"yes"``, ``"no"``, or ``"unknown"`` when no run rate is on record
+        (a newly initiated dividend or a fund) — those need a manual look.
+
+    Examples:
+        ORC.B paid 0.50 against a regular 0.10/quarter — a 5x special:
+
+        >>> special_flag(0.5, 0.1, 0.4)
+        'yes'
+
+        Frontera reported nothing last quarter, so the annual figure is used:
+
+        >>> special_flag(8.34, None, 0.25)
+        'yes'
+
+        Regular quarterly (BCE), monthly (EIF) and annual (FFH) payers:
+
+        >>> special_flag(0.4375, 0.4375, 2.31)
+        'no'
+        >>> special_flag(0.24, 0.69, 2.66)
+        'no'
+        >>> special_flag(20.84, None, 20.84)
+        'no'
+
+        No run rate on record at all:
+
+        >>> special_flag(0.1, None, None)
+        'unknown'
+        >>> special_flag(0.1, 0, 0)
+        'unknown'
+    """
+    if _missing(amount):
+        return "unknown"
+    if not _missing(dps_fq):
+        return "yes" if float(amount) >= fq_mult * float(dps_fq) else "no"
+    if not _missing(dps_fy):
+        return "yes" if float(amount) >= fy_mult * float(dps_fy) else "no"
+    return "unknown"
+
+
+def annotate_special(
+    df: pd.DataFrame, fq_mult: float = 2.0, fy_mult: float = 1.2
+) -> pd.DataFrame:
+    """Add the dividend/run-rate ratios and the ``special`` flag to a calendar.
+
+    Args:
+        df: Calendar DataFrame carrying ``dividend_amount``/``dps_fq``/``dps_fy``.
+        fq_mult: Passed through to :func:`special_flag`.
+        fy_mult: Passed through to :func:`special_flag`.
+
+    Returns:
+        A copy with ``div/dps_fq``, ``div/dps_fy`` and ``special`` appended.
+
+    Examples:
+        >>> df = pd.DataFrame(
+        ...     {
+        ...         "dividend_amount": [0.5, 0.4375, 8.34],
+        ...         "dps_fq": [0.1, 0.4375, None],
+        ...         "dps_fy": [0.4, 2.31, 0.25],
+        ...     }
+        ... )
+        >>> annotate_special(df)["special"].tolist()
+        ['yes', 'no', 'yes']
+        >>> round(float(annotate_special(df)["div/dps_fq"][0]), 2)
+        5.0
+    """
+    df = df.copy()
+    if df.empty:
+        for col in ("div/dps_fq", "div/dps_fy", "special"):
+            df[col] = pd.Series(dtype="object")
+        return df
+    # np.nan (not pd.NA) keeps the columns float64 — pd.NA upcasts to object,
+    # which silently defeats DataFrame.round() downstream.
+    fq = pd.to_numeric(df["dps_fq"], errors="coerce").replace(0, np.nan)
+    fy = pd.to_numeric(df["dps_fy"], errors="coerce").replace(0, np.nan)
+    amount = pd.to_numeric(df["dividend_amount"], errors="coerce")
+    df["div/dps_fq"] = amount / fq
+    df["div/dps_fy"] = amount / fy
+    df["special"] = [
+        special_flag(a, q, y, fq_mult, fy_mult)
+        for a, q, y in zip(amount, df["dps_fq"], df["dps_fy"])
+    ]
+    return df
+
+
+def to_questrade_symbol(tv_symbol: str) -> str:
+    """Convert a TradingView ``EXCHANGE:TICKER`` to Questrade's ticker format.
+
+    Inverse of ``questlit.ui.controls.tv_url``. Unknown exchanges fall back to
+    the bare ticker, which Questrade's symbol search usually still resolves.
+
+    Args:
+        tv_symbol: Symbol as returned by the scanner, e.g. ``"TSXV:ORC.B"``.
+
+    Returns:
+        The Questrade ticker, e.g. ``"ORC.B.VN"``.
+
+    Examples:
+        >>> to_questrade_symbol("TSXV:ORC.B")
+        'ORC.B.VN'
+        >>> to_questrade_symbol("TSX:BCE")
+        'BCE.TO'
+        >>> to_questrade_symbol("NEO:FEC")
+        'FEC.NE'
+        >>> to_questrade_symbol("CSE:XYZ")
+        'XYZ.CN'
+        >>> to_questrade_symbol("NASDAQ:AAPL")
+        'AAPL'
+        >>> to_questrade_symbol("BCE")
+        'BCE'
+    """
+    exchange, _, ticker = tv_symbol.partition(":")
+    if not ticker:
+        return exchange.upper()
+    return f"{ticker.upper()}{TV_TO_QT_SUFFIX.get(exchange.upper(), '')}"
+
+
+def candles_link(qt_symbol: str, app_url: str = "http://localhost:8501") -> str:
+    """Build a QuestLit Candles-page deep link for a Questrade ticker.
+
+    Mirrors the link shape built by ``pages/mdash.py``; the Candles page binds
+    ``symbol`` to the query params.
+
+    Args:
+        qt_symbol: Questrade ticker, e.g. ``"ORC.B.VN"``.
+        app_url: Base URL of the running Streamlit app.
+
+    Returns:
+        A URL pointing the Candles page at ``qt_symbol``.
+
+    Examples:
+        >>> candles_link("ORC.B.VN")
+        'http://localhost:8501/candles?symbol=ORC.B.VN'
+        >>> candles_link("BCE.TO", "http://box:8080/")
+        'http://box:8080/candles?symbol=BCE.TO'
+    """
+    qs = urlencode({"symbol": qt_symbol.upper()})
+    return f"{app_url.rstrip('/')}/candles?{qs}"
 
 
 def _scan(
@@ -154,6 +408,9 @@ def _scan(
         "ATR",
         "average_volume_10d_calc",
         "currency",
+        "dps_common_stock_prim_issue_fq",
+        "dps_common_stock_prim_issue_fy",
+        "type",
     ]
     filters = [
         {"left": ex_date_field, "operation": "in_range", "right": [start_s, end_s]}
@@ -194,6 +451,9 @@ def _scan(
             atr,
             avg_vol_10d,
             currency,
+            dps_fq,
+            dps_fy,
+            sec_type,
         ) = item["d"]
         rows.append(
             {
@@ -206,10 +466,14 @@ def _scan(
                 "div/atr": (amount / atr if amount and atr else None),
                 "close": close,
                 "atr": atr,
+                "atr%": (atr * 100 / close if atr and close else None),
                 "avg_dollar_traded_10d": (
                     int(avg_vol_10d * close) if avg_vol_10d and close else None
                 ),
                 "currency": currency,
+                "dps_fq": dps_fq,
+                "dps_fy": dps_fy,
+                "type": sec_type,
             }
         )
     return rows
@@ -285,7 +549,7 @@ def get_dividend_calendar(
             {
                 "left": "exchange",
                 "operation": "in_range",
-                "right": sorted(parse_exchange_list(exchanges)),
+                "right": sorted(parse_csv_list(exchanges)),
             }
         )
     if stocks_only:
@@ -320,6 +584,10 @@ def main(
         None, formats=["%Y-%m-%d"], help="YYYY-MM-DD"
     ),
     end: datetime | None = typer.Option(None, formats=["%Y-%m-%d"], help="YYYY-MM-DD"),
+    days_ahead: int | None = typer.Option(
+        None,
+        help="window of today..today+N days; shorthand for --start/--end",
+    ),
     exchanges: list[str] | None = typer.Option(
         None,
         help="keep only these exchange prefixes, e.g. TSX,NEO — repeatable or comma-separated",
@@ -328,17 +596,61 @@ def main(
         False, help="keep only common stocks (drops funds/ETFs, server-side)"
     ),
     primary_only: bool = typer.Option(
-        False, help="keep only primary listings (drops cross-listings, server-side)"
+        False,
+        help="keep only primary listings (server-side). CAUTION: TradingView marks "
+        "the illiquid ORC.A as primary and the liquid ORC.B as not — this flag would "
+        "have hidden the ORC.B special. Leave it off for special-dividend screening.",
     ),
-    sorted: bool = False,
-    min_dollar_traded: int = 100,
-    top_n: int = None,
+    exclude: list[str] | None = typer.Option(
+        None,
+        help="drop symbols whose ticker contains any of these substrings, "
+        "e.g. .PR.,.PF. — repeatable or comma-separated",
+    ),
+    sort_by_div_atr: bool = typer.Option(
+        False, "--sorted", help="sort by special flag, then div/atr descending"
+    ),
+    min_dollar_traded: int = typer.Option(
+        100, help="minimum 10-day average dollar volume"
+    ),
+    top_n: int | None = typer.Option(None, help="keep only the first N rows"),
+    min_atr_pct: float = typer.Option(0.1, help="minimum ATR as a percent of close"),
+    min_div_atr: float = typer.Option(
+        0.0, help="minimum dividend/ATR ratio; 0 disables the filter"
+    ),
+    fq_mult: float = typer.Option(
+        2.0, help="dividend >= this multiple of last-quarter DPS flags as special"
+    ),
+    fy_mult: float = typer.Option(
+        1.2, help="fallback multiple of last-year DPS when quarterly DPS is missing"
+    ),
+    currency: str | None = typer.Option(None, help="keep only this currency"),
+    links: bool = typer.Option(
+        False, help="add a candles_link column pointing at the QuestLit Candles page"
+    ),
+    app_url: str = typer.Option(
+        "http://localhost:8501", help="base URL of the QuestLit app, for --links"
+    ),
+    output_format: str = typer.Option(
+        "table", "--format", help="table (rich) or csv (machine-readable)"
+    ),
 ) -> None:
     """Print stocks going ex-dividend in a date window from TradingView."""
+    if days_ahead is not None:
+        if start or end or timestamp:
+            raise typer.BadParameter(
+                "--days-ahead cannot be combined with --start/--end/--timestamp"
+            )
+        today = date.today()
+        start_date: date | None = today
+        end_date: date | None = today + timedelta(days=days_ahead)
+    else:
+        start_date = start.date() if start else None
+        end_date = end.date() if end else None
+
     df = get_dividend_calendar(
         country=country,
-        start=start.date() if start else None,
-        end=end.date() if end else None,
+        start=start_date,
+        end=end_date,
         timestamp_ms=timestamp,
         exchanges=exchanges,
         stocks_only=stocks_only,
@@ -347,16 +659,45 @@ def main(
     title = f"Ex-Dividend Calendar ({country.upper()})"
     if exchanges:
         title = f"Ex-Dividend Calendar ({country.upper()} — {', '.join(exchanges)})"
+    if exclude:
+        total = len(df)
+        df = exclude_symbol_patterns(df, exclude)
+        logger.info(f"exclude filter dropped {total - len(df)} of {total} rows")
     if df.empty:
         logger.warning("No ex-dividend entries found in the window.")
         return
 
-    df = df.sort_values(by=["div/atr"], ascending=False) if sorted else df
-    df = df[df["avg_dollar_traded_10d"] > min_dollar_traded]
+    df = annotate_special(df, fq_mult=fq_mult, fy_mult=fy_mult)
+    df["qt_symbol"] = df["symbol"].map(to_questrade_symbol)
+    if links:
+        df["candles_link"] = df["qt_symbol"].map(lambda s: candles_link(s, app_url))
+
+    df = df[
+        (df["avg_dollar_traded_10d"] > min_dollar_traded) & (df["atr%"] > min_atr_pct)
+    ]
+    if min_div_atr:
+        df = df[df["div/atr"] >= min_div_atr]
+    df = df[df["currency"] == currency.upper()] if currency else df
+    if sort_by_div_atr:
+        df = df.assign(_rank=df["special"].map(SPECIAL_ORDER).fillna(9)).sort_values(
+            ["_rank", "div/atr"], ascending=[True, False]
+        ).drop(columns="_rank")
     df = df.head(top_n) if top_n else df
-    console.print(df_to_rich_table(df, title=title))
+
+    if df.empty:
+        logger.warning("No rows left after filtering.")
+        return
+
+    if output_format == "csv":
+        print(df.to_csv(index=False), end="")
+    else:
+        shown = [c for c in TABLE_COLUMNS if c in df.columns]
+        console.print(df_to_rich_table(df[shown].round(3), title=title))
+        if links:
+            for row in df.itertuples():
+                logger.info(f"{row.qt_symbol}: {row.candles_link}")
     logger.info(f"{len(df)} rows")
-    return df
+
 
 
 if __name__ == "__main__":

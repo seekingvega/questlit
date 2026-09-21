@@ -29,6 +29,8 @@ QuestLit is a Streamlit web app for sharing a portfolio and visualizing trades a
     - `uv run python main.py activities <ACCOUNT> [--start YYYY-MM-DD --end YYYY-MM-DD]` — print activities; defaults to last 30 days (start at 00:00:00 local, end at 23:59:59 local). Auto-chunks >30-day windows.
     - `uv run python main.py token` — show cached access token expiry (no refresh).
     - `uv run pytest` — run the test suite (configured via `[tool.pytest.ini_options]` in `pyproject.toml`).
+    - `uv run python scripts/tv_dividend_calendar.py --help` — the TradingView ex-dividend / special-dividend screen (see Scripts below).
+- `/div-screen` (`.claude/commands/div-screen.md`) — weekly slash command that runs the special-dividend screen and annotates the hits.
 
 ## Modules
 
@@ -43,6 +45,19 @@ QuestLit is a Streamlit web app for sharing a portfolio and visualizing trades a
 - `questlit/ui/trades.py` — trade-analysis helpers reused across pages (kept out of `pages/*` so importing them never triggers a page's top-level `main()`): `show_activities(symbol, df_pos, df_activities, st_container)` renders the per-symbol Overview/Trades/Dividends deep-dive (handles both open positions and closed trades); `closed_trade_pnl(symbol, df_activities)` returns a realized-PnL dict (`realizedPnl = proceeds − cost + dividends`, plus `is_complete` when buy/sell quantities reconcile); `summarize_closed_trades(closed_syms, df_activities)` builds the one-row-per-symbol DataFrame the closed-trades page splits into winners/losers/incomplete.
 - The CLI (`main.py`) uses **Typer** for command parsing and **Loguru** for output — `logger.remove()` + a minimal `<level>{message}</level>` format keep CLI output print-like while preserving level coloring. Prefer `logger.info` / `logger.warning` over `print` / `typer.echo` in CLI code.
 - `questlit/` is an implicit namespace package — no `__init__.py`. Same for `questlit/ui/`, `pages/`, and `tests/`.
+
+## Scripts
+
+- `scripts/tv_dividend_calendar.py` — Typer CLI that pulls TradingView's ex-dividend calendar from the public scanner API (`POST https://scanner.tradingview.com/{market}/scan`, no browser needed) and screens it for **special dividends**. Queries both the `*_recent` and `*_upcoming` ex-date field families and merges them.
+  - Special detection: TradingView exposes no special-dividend flag (`dividend_type`, `dividend_special`, `dividend_declaration_date`, `dividend_frequency` all return `None`), so the calendar amount is compared against the company's regular dividends-per-share run rate — `dps_common_stock_prim_issue_fq` (last fiscal quarter) and `_fy` (last fiscal year). `special_flag(amount, dps_fq, dps_fy, fq_mult=2.0, fy_mult=1.2)` returns `yes` / `no` / `unknown`, using the quarterly figure when present and falling back to the annual one; `0`/`None`/`NaN` count as missing. `annotate_special(df, ...)` adds the `div/dps_fq`, `div/dps_fy` and `special` columns.
+  - Other helpers: `to_questrade_symbol("TSXV:ORC.B") -> "ORC.B.VN"` (inverse of `tv_url` in `questlit/ui/controls.py`; TSX→`.TO`, TSXV→`.VN`, NEO→`.NE`, CSE→`.CN`), `candles_link(qt_symbol, app_url)` (Candles-page deep link, same shape as `pages/mdash.py`), `exclude_symbol_patterns`, `parse_csv_list`, `week_window`.
+  - Notable options: `--days-ahead N` (today..today+N), `--min-div-atr`, `--fq-mult` / `--fy-mult`, `--stocks-only`, `--exclude .PR.,.PF.`, `--links` + `--app-url`, `--format table|csv`, `--sorted` (special flag first, then div/atr desc).
+  - **Do not pass `--primary-only` for this screen** — TradingView marks the illiquid ORC.A as primary and the liquid ORC.B as not, which would hide the case the screen was built for. `--stocks-only` is likewise load-bearing: cash/money-market ETFs have a near-zero ATR and flood the div/atr ranking.
+
+## Docs
+
+- `docs/special_dividend_screen.md` — reference for the special-dividend screen: what it looks for, what `dps_fq` / `dps_fy` mean and how payment frequency changes them, the flag rule with worked examples (ORC.B, Frontera, BCE, Exchange Income, Fairfax), the eight cases where the rule breaks, the data gotchas (`is_primary`, liquidity drift, funds, prefs, symbol mapping) and the weekly manual-check workflow.
+- `docs/trade_ideas.md` — running log of researched-but-unbuilt trade ideas, each with thesis, evidence, data gaps and what building it would take. Currently: high-distribution funds (rate-relative yield floor, the yield/return cliff at ~15%, why a headline yield is not a return) and the split-corp distribution-suspension reversal (the $15 NAV covenant, leverage and decline-to-trigger per fund, the missing-NAV problem). Ends with a **data-source appendix** on the TradingView scanner — which yield field works for which security type, why `dividends_yield` is trailing, and which fields are null for funds and split corps. Read that appendix before probing the scanner again.
 
 ## Guidelines
 
