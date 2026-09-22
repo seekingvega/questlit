@@ -1,7 +1,12 @@
+---
+name: fund-yield-screen
+description: "Screen high-distribution Canadian funds and stocks for a momentum entry: names whose distribution is large relative to their daily range that are weak on the daily chart but turning up on the weekly. Use when the user wants to find high-yield funds or income names worth buying now, time an entry into a distribution payer, or invokes /fund-yield-screen. Highlights split corps, closed-end funds and ETFs separately."
+---
+
 Screen high-distribution Canadian securities for a **momentum entry** — names whose
 distribution is large relative to their daily range, that are weak today but turning up on
 the weekly chart. This is the setup documented in `docs/fund_yield_screen.md`. Read that doc
-if you need the reasoning behind the thresholds; it is the source of truth for this command.
+if you need the reasoning behind the thresholds; it is the source of truth for this skill.
 
 Run:
 

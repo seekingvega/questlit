@@ -30,8 +30,8 @@ QuestLit is a Streamlit web app for sharing a portfolio and visualizing trades a
     - `uv run python main.py token` — show cached access token expiry (no refresh).
     - `uv run pytest` — run the test suite (configured via `[tool.pytest.ini_options]` in `pyproject.toml`).
     - `uv run python scripts/tv_dividend_calendar.py --help` — the TradingView ex-dividend / special-dividend screen (see Scripts below).
-- `/div-screen` (`.claude/commands/div-screen.md`) — weekly slash command that runs the special-dividend screen and annotates the hits. **Preflight: it always asks which market (Canada or Hong Kong) before running**, then takes the matching branch — the two use different thresholds, a different DPS basis, and a different link target. Don't collapse the branches.
-- `/fund-yield-screen` (`.claude/commands/fund-yield-screen.md`) — finds high-distribution securities that are weak on the daily chart but turning up on the weekly.
+- `/div-screen` (`.claude/skills/div-screen/SKILL.md`) — skill that runs the special-dividend screen and annotates the hits. **Preflight: it always asks which market (Canada or Hong Kong) before running**, then takes the matching branch — the two use different thresholds, a different DPS basis, and a different link target. Don't collapse the branches.
+- `/fund-yield-screen` (`.claude/skills/fund-yield-screen/SKILL.md`) — skill that finds high-distribution securities that are weak on the daily chart but turning up on the weekly.
 
 ## Modules
 
@@ -46,6 +46,7 @@ QuestLit is a Streamlit web app for sharing a portfolio and visualizing trades a
 - `questlit/ui/trades.py` — trade-analysis helpers reused across pages (kept out of `pages/*` so importing them never triggers a page's top-level `main()`): `show_activities(symbol, df_pos, df_activities, st_container)` renders the per-symbol Overview/Trades/Dividends deep-dive (handles both open positions and closed trades); `closed_trade_pnl(symbol, df_activities)` returns a realized-PnL dict (`realizedPnl = proceeds − cost + dividends`, plus `is_complete` when buy/sell quantities reconcile); `summarize_closed_trades(closed_syms, df_activities)` builds the one-row-per-symbol DataFrame the closed-trades page splits into winners/losers/incomplete.
 - The CLI (`main.py`) uses **Typer** for command parsing and **Loguru** for output — `logger.remove()` + a minimal `<level>{message}</level>` format keep CLI output print-like while preserving level coloring. Prefer `logger.info` / `logger.warning` over `print` / `typer.echo` in CLI code.
 - `questlit/` is an implicit namespace package — no `__init__.py`. Same for `questlit/ui/`, `pages/`, and `tests/`.
+- Repo-local skills live in `.claude/skills/<name>/SKILL.md`, each with YAML frontmatter (`name`, `description`); the description is what decides when the skill fires, so keep its trigger phrases current. `.claude/commands/*.md` is the older flat format and still holds `commit-changes` and `merge-worktrees`.
 
 ## Scripts
 

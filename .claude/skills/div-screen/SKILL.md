@@ -1,7 +1,12 @@
+---
+name: div-screen
+description: "Screen an ex-dividend calendar for special dividends that are large relative to the stock's daily range, in Canada (TSX/TSXV/CSE/NEO) or Hong Kong (HKEX). Use when the user wants to hunt for special dividends, run the weekly dividend screen, check the ex-dividend calendar for opportunities, or invokes /div-screen. Always asks which market first, then runs only that branch, because the two use different thresholds and a different special-dividend rule."
+---
+
 Screen an ex-dividend calendar for **dividends that are large relative to the
 stock's daily range and out of rhythm with the regular payout** — the setup
 documented in `docs/special_dividend_screen.md`. Read that doc if you need the
-reasoning behind the thresholds; it is the source of truth for this command.
+reasoning behind the thresholds; it is the source of truth for this skill.
 §7 covers the Hong Kong branch specifically.
 
 ## Preflight — always ask which market
