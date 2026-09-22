@@ -10,7 +10,8 @@ Ex-dividend dates live in two field families: ``*_recent`` (already passed) and
 
 Usage:
     uv run python scripts/tv_dividend_calendar.py --country ca --timestamp 1786946400000
-    uv run python scripts/tv_dividend_calendar.py --country hk --start 2026-08-24 --end 2026-08-30
+    uv run python scripts/tv_dividend_calendar.py --country hk --currency HKD \
+        --dps-basis fy --link-target tv --links
     uv run python scripts/tv_dividend_calendar.py --country ca --exchanges TSX,NEO
     uv run python scripts/tv_dividend_calendar.py --days-ahead 14 --exclude .PR.,.PF. \
         --min-dollar-traded 10000 --min-div-atr 1.5 --sorted --links --format csv
@@ -18,7 +19,10 @@ Usage:
 Special-dividend detection: TradingView has no "special" flag, so the upcoming
 amount is compared against the company's regular dividends-per-share run rate
 (``dps_common_stock_prim_issue_fq`` / ``_fy``). See ``docs/special_dividend_screen.md``
-for the rule, worked examples, and the cases where it breaks.
+for the rule, worked examples, and the cases where it breaks — and §7 for the
+Hong Kong branch, where the market is semi-annual (so ``--dps-basis fy``), the
+dual counters mis-scale ``div/atr`` (so ``--currency HKD``) and Questrade has no
+data (so ``--link-target tv``).
 """
 
 from __future__ import annotations
@@ -93,6 +97,12 @@ TV_TO_QT_SUFFIX = {
 }
 
 SPECIAL_ORDER = {"yes": 0, "unknown": 1, "no": 2}
+
+# Which DPS run rate the special-dividend test compares against. "auto" is the
+# quarterly-market rule (fq, falling back to fy); "fy" is for semi-annual
+# markets like Hong Kong, where dps_fq holds a single cheque. See
+# docs/special_dividend_screen.md §7.
+DPS_BASIS = ("auto", "fq", "fy")
 
 # The rich table folds long cells, so only a readable subset is displayed;
 # ``--format csv`` still emits every column in OUTPUT_COLUMNS.
@@ -222,6 +232,7 @@ def special_flag(
     dps_fy: float | None,
     fq_mult: float = 2.0,
     fy_mult: float = 1.2,
+    basis: str = "auto",
 ) -> str:
     """Classify a dividend as special by comparing it to the regular run rate.
 
@@ -240,6 +251,11 @@ def special_flag(
         dps_fy: Dividends per share over the last fiscal year.
         fq_mult: Multiple of ``dps_fq`` at which a payment counts as special.
         fy_mult: Multiple of ``dps_fy`` used when ``dps_fq`` is unavailable.
+        basis: Which run rate to test against — ``"auto"`` (quarterly, falling
+            back to annual), ``"fq"`` or ``"fy"``. Semi-annual markets need
+            ``"fy"``: a Hong Kong company reports half-yearly, so ``dps_fq``
+            holds one cheque and the routinely unequal interim/final pair trips
+            ``fq_mult`` by construction.
 
     Returns:
         ``"yes"``, ``"no"``, or ``"unknown"`` when no run rate is on record
@@ -271,18 +287,42 @@ def special_flag(
         'unknown'
         >>> special_flag(0.1, 0, 0)
         'unknown'
+
+        A Hong Kong final dividend of 0.30 against an 0.10 interim and a 0.40
+        year. The quarterly test sees 3x a cheque and cries special; the annual
+        test sees a normal share of the year and does not:
+
+        >>> special_flag(0.3, 0.1, 0.4)
+        'yes'
+        >>> special_flag(0.3, 0.1, 0.4, basis="fy")
+        'no'
+
+        ``basis`` pins the test — it never falls through to the other figure:
+
+        >>> special_flag(8.34, None, 0.25, basis="fq")
+        'unknown'
+        >>> special_flag(0.5, 0.1, None, basis="fy")
+        'unknown'
+        >>> special_flag(0.5, 0.1, 0.4, basis="nope")
+        Traceback (most recent call last):
+        ValueError: basis must be one of ('auto', 'fq', 'fy'), got 'nope'
     """
+    if basis not in DPS_BASIS:
+        raise ValueError(f"basis must be one of {DPS_BASIS}, got {basis!r}")
     if _missing(amount):
         return "unknown"
-    if not _missing(dps_fq):
+    if basis != "fy" and not _missing(dps_fq):
         return "yes" if float(amount) >= fq_mult * float(dps_fq) else "no"
-    if not _missing(dps_fy):
+    if basis != "fq" and not _missing(dps_fy):
         return "yes" if float(amount) >= fy_mult * float(dps_fy) else "no"
     return "unknown"
 
 
 def annotate_special(
-    df: pd.DataFrame, fq_mult: float = 2.0, fy_mult: float = 1.2
+    df: pd.DataFrame,
+    fq_mult: float = 2.0,
+    fy_mult: float = 1.2,
+    basis: str = "auto",
 ) -> pd.DataFrame:
     """Add the dividend/run-rate ratios and the ``special`` flag to a calendar.
 
@@ -290,22 +330,33 @@ def annotate_special(
         df: Calendar DataFrame carrying ``dividend_amount``/``dps_fq``/``dps_fy``.
         fq_mult: Passed through to :func:`special_flag`.
         fy_mult: Passed through to :func:`special_flag`.
+        basis: Passed through to :func:`special_flag`. Both ratio columns are
+            always computed; ``basis`` only decides which one drives the flag.
 
     Returns:
         A copy with ``div/dps_fq``, ``div/dps_fy`` and ``special`` appended.
 
     Examples:
+        The last row is a semi-annual final dividend: three times the interim
+        cheque, but an ordinary share of its own fiscal year.
+
         >>> df = pd.DataFrame(
         ...     {
-        ...         "dividend_amount": [0.5, 0.4375, 8.34],
-        ...         "dps_fq": [0.1, 0.4375, None],
-        ...         "dps_fy": [0.4, 2.31, 0.25],
+        ...         "dividend_amount": [0.5, 0.4375, 8.34, 0.3],
+        ...         "dps_fq": [0.1, 0.4375, None, 0.1],
+        ...         "dps_fy": [0.4, 2.31, 0.25, 0.4],
         ...     }
         ... )
         >>> annotate_special(df)["special"].tolist()
-        ['yes', 'no', 'yes']
+        ['yes', 'no', 'yes', 'yes']
         >>> round(float(annotate_special(df)["div/dps_fq"][0]), 2)
         5.0
+
+        The annual basis clears that false positive while keeping the two real
+        specials, which are large enough to beat either yardstick:
+
+        >>> annotate_special(df, basis="fy")["special"].tolist()
+        ['yes', 'no', 'yes', 'no']
     """
     df = df.copy()
     if df.empty:
@@ -320,7 +371,7 @@ def annotate_special(
     df["div/dps_fq"] = amount / fq
     df["div/dps_fy"] = amount / fy
     df["special"] = [
-        special_flag(a, q, y, fq_mult, fy_mult)
+        special_flag(a, q, y, fq_mult, fy_mult, basis)
         for a, q, y in zip(amount, df["dps_fq"], df["dps_fy"])
     ]
     return df
@@ -379,6 +430,32 @@ def candles_link(qt_symbol: str, app_url: str = "http://localhost:8501") -> str:
     """
     qs = urlencode({"symbol": qt_symbol.upper()})
     return f"{app_url.rstrip('/')}/candles?{qs}"
+
+
+def tv_link(tv_symbol: str) -> str:
+    """Build a TradingView symbol-page URL from a scanner ``EXCHANGE:TICKER``.
+
+    The fallback link for markets Questrade cannot resolve. Questrade's symbol
+    search returns no match for a Hong Kong ticker in any spelling (``1187``,
+    ``1187.HK``, ``0700.HK``), so a Candles deep link would be dead — and a bare
+    numeric ticker is worse than dead, since ``700`` false-matches unrelated
+    index and fund codes.
+
+    Args:
+        tv_symbol: Symbol as returned by the scanner, e.g. ``"HKEX:1187"``.
+
+    Returns:
+        The TradingView symbol page URL.
+
+    Examples:
+        >>> tv_link("HKEX:1187")
+        'https://www.tradingview.com/symbols/HKEX-1187/'
+        >>> tv_link("TSXV:ORC.B")
+        'https://www.tradingview.com/symbols/TSXV-ORC.B/'
+        >>> tv_link("bce")
+        'https://www.tradingview.com/symbols/BCE/'
+    """
+    return f"https://www.tradingview.com/symbols/{tv_symbol.upper().replace(':', '-')}/"
 
 
 def _scan(
@@ -623,9 +700,25 @@ def main(
     fy_mult: float = typer.Option(
         1.2, help="fallback multiple of last-year DPS when quarterly DPS is missing"
     ),
-    currency: str | None = typer.Option(None, help="keep only this currency"),
+    dps_basis: str = typer.Option(
+        "auto",
+        help="run rate the special flag tests against: auto (fq then fy), fq, or "
+        "fy. Semi-annual markets (Hong Kong) need fy — dps_fq there holds a "
+        "single cheque, so an ordinary final dividend trips --fq-mult.",
+    ),
+    currency: str | None = typer.Option(
+        None,
+        help="keep only this currency. Load-bearing in Hong Kong: the RMB and "
+        "USD dual counters quote the dividend in HKD but close/ATR in their own "
+        "currency, which inflates div/atr by the FX rate. Use --currency HKD.",
+    ),
     links: bool = typer.Option(
-        False, help="add a candles_link column pointing at the QuestLit Candles page"
+        False, help="add a link column (candles_link or tv_link, see --link-target)"
+    ),
+    link_target: str = typer.Option(
+        "candles",
+        help="candles (QuestLit deep link; also adds qt_symbol) or tv "
+        "(TradingView symbol page, for markets Questrade cannot resolve)",
     ),
     app_url: str = typer.Option(
         "http://localhost:8501", help="base URL of the QuestLit app, for --links"
@@ -635,6 +728,10 @@ def main(
     ),
 ) -> None:
     """Print stocks going ex-dividend in a date window from TradingView."""
+    if dps_basis not in DPS_BASIS:
+        raise typer.BadParameter(f"--dps-basis must be one of {DPS_BASIS}")
+    if link_target not in ("candles", "tv"):
+        raise typer.BadParameter("--link-target must be 'candles' or 'tv'")
     if days_ahead is not None:
         if start or end or timestamp:
             raise typer.BadParameter(
@@ -663,21 +760,30 @@ def main(
         total = len(df)
         df = exclude_symbol_patterns(df, exclude)
         logger.info(f"exclude filter dropped {total - len(df)} of {total} rows")
+    if currency:
+        # Applied here rather than after the ratio filters so the drop count is
+        # read against the full universe, and so the dual-counter rows never
+        # reach the div/atr ranking they would otherwise top.
+        total = len(df)
+        df = df[df["currency"] == currency.upper()].reset_index(drop=True)
+        logger.info(f"currency filter dropped {total - len(df)} of {total} rows")
     if df.empty:
         logger.warning("No ex-dividend entries found in the window.")
         return
 
-    df = annotate_special(df, fq_mult=fq_mult, fy_mult=fy_mult)
-    df["qt_symbol"] = df["symbol"].map(to_questrade_symbol)
-    if links:
-        df["candles_link"] = df["qt_symbol"].map(lambda s: candles_link(s, app_url))
+    df = annotate_special(df, fq_mult=fq_mult, fy_mult=fy_mult, basis=dps_basis)
+    if link_target == "candles":
+        df["qt_symbol"] = df["symbol"].map(to_questrade_symbol)
+        if links:
+            df["candles_link"] = df["qt_symbol"].map(lambda s: candles_link(s, app_url))
+    elif links:
+        df["tv_link"] = df["symbol"].map(tv_link)
 
     df = df[
         (df["avg_dollar_traded_10d"] > min_dollar_traded) & (df["atr%"] > min_atr_pct)
     ]
     if min_div_atr:
         df = df[df["div/atr"] >= min_div_atr]
-    df = df[df["currency"] == currency.upper()] if currency else df
     if sort_by_div_atr:
         df = df.assign(_rank=df["special"].map(SPECIAL_ORDER).fillna(9)).sort_values(
             ["_rank", "div/atr"], ascending=[True, False]
@@ -694,8 +800,10 @@ def main(
         shown = [c for c in TABLE_COLUMNS if c in df.columns]
         console.print(df_to_rich_table(df[shown].round(3), title=title))
         if links:
+            label = "symbol" if link_target == "tv" else "qt_symbol"
+            col = "tv_link" if link_target == "tv" else "candles_link"
             for row in df.itertuples():
-                logger.info(f"{row.qt_symbol}: {row.candles_link}")
+                logger.info(f"{getattr(row, label)}: {getattr(row, col)}")
     logger.info(f"{len(df)} rows")
 
 

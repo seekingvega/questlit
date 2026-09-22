@@ -19,6 +19,7 @@ from scripts.tv_dividend_calendar import (
     exclude_symbol_patterns,
     special_flag,
     to_questrade_symbol,
+    tv_link,
 )
 
 
@@ -136,3 +137,75 @@ def test_exclude_preferred_share_patterns() -> None:
     )
     kept = exclude_symbol_patterns(df, [".PR.,.PF."])["symbol"].tolist()
     assert kept == ["TSXV:ORC.B", "TSX:SRU.UN", "TSX:BCE"]
+
+
+# --- Semi-annual markets (Hong Kong) -------------------------------------
+#
+# A Hong Kong company reports half-yearly, so ``dps_fq`` holds a single cheque
+# rather than a quarter's worth of a four-cheque year. The interim and final
+# dividends are routinely unequal, which trips ``fq_mult`` on the final for
+# reasons that have nothing to do with a special. ``basis="fy"`` measures the
+# cheque against the whole year instead.
+
+
+@pytest.mark.parametrize(
+    ("label", "amount", "dps_fq", "dps_fy", "auto", "fy"),
+    [
+        # Final 0.30 after an 0.10 interim: 3x the last cheque, 0.75x the year.
+        ("HK final, 3x interim", 0.3, 0.1, 0.4, "yes", "no"),
+        # Evenly split semi-annual payer — benign on either basis.
+        ("HK even split", 0.2, 0.2, 0.4, "no", "no"),
+        # A real special stays flagged on either basis; it beats both yardsticks.
+        ("ORC.B special", 0.5, 0.1, 0.4, "yes", "yes"),
+        # Interim smaller than the final: no false positive in the other half.
+        ("HK interim", 0.1, 0.3, 0.4, "no", "no"),
+    ],
+)
+def test_fy_basis_clears_the_semiannual_final(
+    label: str,
+    amount: float,
+    dps_fq: float,
+    dps_fy: float,
+    auto: str,
+    fy: str,
+) -> None:
+    """``basis="fy"`` drops the final-vs-interim false positive, keeps specials."""
+    assert special_flag(amount, dps_fq, dps_fy) == auto, label
+    assert special_flag(amount, dps_fq, dps_fy, basis="fy") == fy, label
+
+
+def test_basis_pins_the_test_without_falling_through() -> None:
+    """An explicit basis never borrows the other figure — missing means unknown."""
+    assert special_flag(8.34, None, 0.25, basis="fq") == "unknown"
+    assert special_flag(0.5, 0.1, None, basis="fy") == "unknown"
+    # "auto" is the only mode that falls back.
+    assert special_flag(8.34, None, 0.25) == "yes"
+
+
+def test_unknown_basis_is_rejected() -> None:
+    """A typo in --dps-basis must fail loudly rather than silently pick a rule."""
+    with pytest.raises(ValueError, match="basis must be one of"):
+        special_flag(0.5, 0.1, 0.4, basis="quarterly")
+
+
+def test_annotate_special_basis_only_moves_the_flag() -> None:
+    """Both ratio columns survive a basis switch; only ``special`` changes."""
+    df = pd.DataFrame(
+        {"dividend_amount": [0.3], "dps_fq": [0.1], "dps_fy": [0.4]}
+    )
+    auto, fy = annotate_special(df), annotate_special(df, basis="fy")
+    assert auto["special"].tolist() == ["yes"]
+    assert fy["special"].tolist() == ["no"]
+    for col in ("div/dps_fq", "div/dps_fy"):
+        assert auto[col].tolist() == pytest.approx(fy[col].tolist())
+
+
+def test_tv_link_covers_markets_questrade_cannot_resolve() -> None:
+    """Hong Kong tickers get a TradingView link; the Candles link would be dead."""
+    assert tv_link("HKEX:1187") == "https://www.tradingview.com/symbols/HKEX-1187/"
+    # to_questrade_symbol has no HKEX suffix, so it yields a bare numeric ticker
+    # that Questrade's search does not resolve — hence the separate link target.
+    assert to_questrade_symbol("HKEX:1187") == "1187"
+    # Canadian symbols still round-trip through both link builders.
+    assert tv_link("TSXV:ORC.B").endswith("/TSXV-ORC.B/")
+    assert candles_link(to_questrade_symbol("TSXV:ORC.B")).endswith("symbol=ORC.B.VN")
