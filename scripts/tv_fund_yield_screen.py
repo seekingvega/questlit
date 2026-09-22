@@ -13,6 +13,11 @@ Both histogram tests are normalised by the ATR of their own timeframe, so a
 threshold means the same thing on a $2 stock and a $60 one. Only the *sign* of a
 raw MACD histogram is comparable across price levels.
 
+The daily threshold defaults to +0.25 rather than 0.0, which admits names that
+are mildly positive on the daily chart. That widens the screen from pure
+pullbacks to pullbacks *and* early continuation. Set ``--daily-hist-max 0.0``
+for true dips only.
+
 Usage — note this runs as a MODULE, unlike ``scripts/tv_dividend_calendar.py``::
 
     uv run python -m scripts.tv_fund_yield_screen --help
@@ -386,14 +391,15 @@ def main(
         "this excludes the single-stock covered-call cohort.",
     ),
     min_dollar_traded: float = typer.Option(
-        10_000, help="minimum 10-day average dollar volume"
+        100_000, help="minimum 10-day average dollar volume"
     ),
     min_div_atr: float = typer.Option(0.0, help="minimum distribution/ATR ratio"),
     daily_hist_max: float = typer.Option(
-        0.0,
+        0.25,
         help="weakness threshold: keep rows whose daily MACD histogram divided "
-        "by daily ATR is BELOW this. 0.0 is a plain negative-histogram test; "
-        "raise it above zero to also catch names sitting just above the line.",
+        "by daily ATR is BELOW this. 0.0 is a plain negative-histogram test "
+        "(true pullbacks only); the 0.25 default also admits names that are "
+        "mildly positive on the daily, so it finds continuation as well as dips.",
     ),
     weekly_hist_min: float = typer.Option(
         0.0,

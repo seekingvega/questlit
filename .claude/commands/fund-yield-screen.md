@@ -16,7 +16,10 @@ This differs from `/div-screen` on purpose.
 
 The three conditions, all required:
 
-- **Weak now** — daily MACD histogram below `--daily-hist-max`, divided by daily ATR.
+- **Weak now** — daily MACD histogram below `--daily-hist-max`, divided by daily ATR. The
+  default is +0.25, which admits mildly positive names, so a hit may be an early
+  continuation rather than a true pullback. Check the sign of `dh_norm` per row and say
+  which it is.
 - **Turning up** — weekly MACD histogram higher than the prior weekly bar.
 - **Trend is up** — weekly market structure reads `trending-up` (higher highs and higher lows).
 
@@ -30,17 +33,21 @@ Notes on the defaults, so they are not "tuned" away by mistake:
   30% every one did. That cohort is single-stock covered-call ETFs paying out their own net
   asset value.
 - **Both histogram thresholds are normalised by the ATR of their own timeframe.** A raw MACD
-  histogram is not comparable between a $2 stock and a $60 one; only its sign is. At the
-  default of 0.0 each test is a plain sign test.
+  histogram is not comparable between a $2 stock and a $60 one; only its sign is. Setting a
+  threshold to 0.0 reduces that test to a plain sign test.
+- **The liquidity floor is 100k CAD/day.** Below that a position of any size moves the
+  price, which matters more here than in the special-dividend screen because these are
+  positions held for income rather than a few days across an ex-date.
 - Preferred shares are excluded by default because their momentum reads differently from
   income equities. `--include-prefs` keeps them.
 
 **An empty result is a valid outcome and the common one.** The screen wants daily weakness
 inside a weekly uptrend, which is uncommon. When nothing passes, report the funnel counts
 that the script logs and stop. Do **not** loosen the thresholds to manufacture a hit. If the
-user asks for a wider net, the two knobs are `--daily-hist-max` (raise toward +0.25 to catch
-names just above the zero line) and `--weekly-hist-min` (lower toward -0.25 to catch turns
-that begin below zero); say which you changed and why.
+user asks for a wider net, prefer `--weekly-hist-min` (lower toward -0.25 to catch weekly
+turns that begin below zero), because it keeps the daily test honest. Raising
+`--daily-hist-max` beyond its 0.25 default stops finding pullbacks at all. Say which knob
+you changed and why.
 
 Present the surviving rows as a markdown table:
 

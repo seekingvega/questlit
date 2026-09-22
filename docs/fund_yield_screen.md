@@ -15,7 +15,7 @@ both means catching a falling knife. The setup is the disagreement between them.
 
 | Condition | Timeframe | Test | Source |
 |---|---|---|---|
-| Weak now | Daily | MACD histogram ÷ daily ATR below `--daily-hist-max` | TradingView |
+| Weak now | Daily | MACD histogram ÷ daily ATR below `--daily-hist-max` (default +0.25) | TradingView |
 | Turning up | Weekly | MACD histogram above the prior weekly bar | Questrade candles |
 | Trend is up | Weekly | Market structure reads `trending-up` | Questrade candles |
 
@@ -28,7 +28,22 @@ $2 fund and noise on a $60 one, so raw values cannot be compared between rows an
 threshold would mean something different for every security. Dividing by the ATR of the same
 timeframe makes the number dimensionless. Across the screened band the daily ratio spans
 roughly −0.85 to +0.85 with a median near zero, so thresholds between −0.25 and +0.25 are
-the useful range. At the default of 0.0 each test reduces to a plain sign test.
+the useful range. Setting a threshold to 0.0 reduces that test to a plain sign test.
+
+### What the +0.25 default actually selects
+
+The daily threshold defaults to **+0.25, not 0.0**, which admits names whose daily histogram
+is mildly *positive*. That is a deliberate widening, and it changes what the screen finds:
+at 0.0 every hit is a genuine pullback, while at +0.25 a hit may instead be an early
+continuation that has just crossed up.
+
+Check the sign of `dh_norm` on each row to tell which you are looking at. A run at +0.25
+that returns only positive `dh_norm` values has found no pullbacks at all — that happened on
+the first live run at this setting, where all three hits were positive.
+
+To widen the screen without losing the pullback property, lower `--weekly-hist-min` toward
+−0.25 instead. That catches weekly turns beginning below zero while leaving the daily test
+strict.
 
 ### Why both weekly conditions
 
@@ -99,6 +114,11 @@ classes would hide the tradeable one. There is a regression test for this.
 **Preferred shares are excluded by default.** They inherit the common stock's dividend
 fundamentals and behave as rate instruments, so their momentum reads differently.
 `--include-prefs` keeps them.
+
+**The liquidity floor is 100k CAD/day.** Higher than the special-dividend screen's, because
+these are positions held for income rather than a few days across an ex-date, so the ability
+to build and exit a real position matters more. `--min-dollar-traded` lowers it, but treat
+anything within about 2x of the floor as hard to size into.
 
 **Recently launched funds have too little weekly history.** MACD needs about 35 bars and the
 market-structure test needs more than its lookback period, so `--min-weekly-bars` skips
