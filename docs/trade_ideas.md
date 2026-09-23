@@ -445,6 +445,37 @@ Sources: [CEFConnect](https://www.cefconnect.com/), [CEFData PSLV profile](https
 
 ---
 
+## Idea 4 — Canadian corporate actions
+
+**Thesis.** `/div-screen` works because ex-dividends are a *calendar* that TradingView
+publishes in bulk. Corporate actions are *events*, and no free source publishes them in bulk
+for Canada — the scanner's 3,785-field catalogue contains **zero** fields matching `merger`,
+`acqui`, `tender`, `delist`, `halt` or `repurchase`. So there is no incremental version of
+this built on the existing screen; it needs a different architecture.
+
+Three are possible, and they differ in kind rather than degree:
+
+| Architecture | New data | Latency | Serves |
+|---|---|---|---|
+| **Diff engine** — snapshot the universe daily, diff it | none | **accrual: nothing on day 1** | spinoffs, consolidations, delistings, graduations, realized buybacks |
+| **Event feed** — newswire.ca RSS + keyword match | one scraper | immediate | SIBs, plans of arrangement, take-over bids |
+| **Valuation engine** — split-corp / CEF NAV | one scraper, **half blocked** | immediate, exact | the $15 covenant, retraction arb, pref pull-to-par, CEF discounts |
+
+**The NAV question from the appendix below is now partly answered.** It is *split by manager*:
+Brompton serves `NAV per Unit` and the $15.00 covenant in static HTML to plain curl, while
+Quadravest is a Wix SPA with no NAV in its markup — and Quadravest holds DFN, FFN and FTN, the
+largest names in the category.
+
+**Data gaps.** Rights offerings are undetectable (no `.RT`/`.WT` tickers exist in the scanner,
+and SEDAR+ is behind a bot wall). Newsfile, the dominant TSXV/CSE wire, serves 0-byte bodies.
+CIRO's halt feed is 403. No free third-party API covers Canadian M&A.
+
+**Status: researched, not built.** Full taxonomy of 12 setups, the verified source list, the
+dead ends and the tax treatment are in
+[canadian_corporate_actions.md](canadian_corporate_actions.md).
+
+---
+
 ## Appendix — data-source notes
 
 Hard-won facts about the two APIs. This section exists to save a future session the probing.
@@ -490,6 +521,32 @@ covered-call utilities ETF also carries focus 70. Do not build a filter on them.
 **Useful and populated:** `Perf.Y`, `Perf.6M`, `Perf.YTD` (price return, percent),
 `price_52_week_high`, `price_52_week_low`, `ATR`, `Volatility.M`, `average_volume_10d_calc`,
 `brand`, `close`, `currency`.
+
+**The full field list is a public GET endpoint:** `https://scanner.tradingview.com/canada/metainfo`
+— no auth, no POST body, **3,785 fields**, 193 KB. But the field set is *byte-identical* across
+`canada`, `america` and `uk` (only `financial_currency` differs), so it is a **global catalogue,
+not a per-market capability list.** Presence there does not mean populated for TSXV.
+
+**No corporate-action fields exist.** Grepping all 3,785: `merger` 0, `acqui` 0, `tender` 0,
+`delist` 0, `halt` 0, `repurchase` 0. The single `split` hit is `ipo_splitfactor_to_offer`,
+an IPO field.
+
+**Buyback and share-count fields are populated, including down-market** (measured over 4,655
+Canadian stocks): `share_buyback_ratio_fy` 92%, `total_shares_outstanding_current` 93%,
+`float_shares_percent_current` 91%, `share_buyback_ratio_fq` 90%, `buyback_yield` 89% — and
+`buyback_yield` covers 1,173 of 1,316 TSXV and 457 of 572 CSE names. This is the only buyback
+signal in any free source.
+
+**`brand` is null for all 99 Canadian closed-end names**, contrary to its listing above as
+populated. Map the sponsor from the ticker or description instead.
+
+**No rights or warrants exist in the universe.** A sweep of all 8,617 Canadian instruments
+found zero `.RT` and zero `.WT` tickers and no warrant/right `typespecs` value. Census:
+`stock/common` 4,154, `fund/etf` 3,526, `stock/preferred` 501, `dr` 334, `fund/closedend` 99.
+An `.H` suffix (88 names) is the TSXV **NEX** board.
+
+**Universe size:** 8,617 instruments; 4,655 stocks, by exchange NEO 1,809 / TSXV 1,316 /
+TSX 958 / CSE 572. NEO carries dual listings of TSX names — dedupe by company.
 
 ### Questrade
 
@@ -545,6 +602,68 @@ Verified unit conventions:
 It is a **daily snapshot with no history**, apart from the 52-week averages and z-scores baked
 into each row. Any backtest needs snapshots captured forward, or another source.
 
+### TMX Money GraphQL (`POST https://app-money.tmx.com/graphql`)
+
+Free, unauthenticated, undocumented. Headers: `Content-Type: application/json`, `locale: en`.
+Introspection is disabled, but Apollo's "Did you mean …" errors act as a schema oracle.
+
+`{getInsiderTransactions(symbol:"BCE")}` returns **raw SEDI insider filings** — verified live
+2026-09-22, returning a director's 10,000-share acquisition at $30.63 dated 2026-09-18, filed
+09-21. Fields: `date`, `filingdate`, `filer`, `insiderNumber`, `relationship`, `type`,
+`transactionTypeCode`, `amount`, `amountowned`, `pricefrom`, `marketvalue`,
+`securitydesignation`, `form: "sedi"`. Better than scraping SEDI directly.
+
+`getNewsForSymbol(symbol, locale, page, limit)` also works (QuoteMedia/CNW sourced); all four
+args are non-null. **`getCompanyFilings` is unreliable** — rich for RY, empty array for CNQ,
+BCE, TECK and HBM, and it exposes no document URL. Not a SEDAR+ replacement.
+
+Unversioned and ToS-grey; treat as opportunistic, not load-bearing.
+
+### Canadian newswires
+
+**Works:** `https://www.newswire.ca/rss/financial-services-latest-news/financial-services-latest-news-list.rss`
+— HTTP 200, `application/xml`, ~43 KB, plain curl. Pattern is
+`/rss/<slug>/<slug>-list.rss`, undocumented; harvest slugs from the anchors on
+`/news-releases/` rather than guessing. Carries the **TSXV Stock Maintenance Bulletins** and
+**CIRO's halt press releases**. Mixes in US content — post-filter on `(TSX:`/`(TSXV:`/`(CSE:`.
+
+**Reachable but low-yield:** GlobeNewswire subjectcode-27 (M&A). Three consecutive plain-curl
+attempts returned HTTP 200 over HTTP/2, 26,616 bytes — it is **not** TLS-blocked, contrary to
+an earlier reading. But that page of 20 items carried **0 Canadian releases**, being mostly UK
+Takeover Panel Form 8.3 filings.
+
+**Dead:** Newsfile (`newsfilecorp.com`) returns **HTTP 202 with a 0-byte body** on every path
+including the homepage — a bot wall that serves empty rather than erroring. It is the dominant
+wire for TSXV/CSE juniors, so this is the most damaging gap.
+
+### Split-corp / CEF NAV — split by manager
+
+Supersedes the blanket "JavaScript-rendered" note below. **Brompton** serves
+`NAV per Unit (Sep 17, 2026) $17.88` *and* the $15.00 covenant text in **static HTML** to plain
+curl. **Quadravest is a Wix SPA** — all 14 `NAV` matches on its homepage are the string
+`NAVIGATION`, its fund pages carry zero dollar values, and its 99-page sitemap has no NAV page.
+
+Sponsor split of the ~18 distinct TSX split corps: Quadravest (~10) DFN, DF, FTN, FFN, FTU,
+LFE, XMF.A, XTD, YCM, PGIC; Brompton (~8) DGS, LBS, SBC, LCS, ESP, GDV, PRM, ENS. **The blocked
+half holds the largest names** — DFN $3.37M/day, FFN $1.43M/day, FTN $1.26M/day.
+
+Unfinished lead: Wix page JSON is fetchable without a browser at
+`https://static.wixstatic.com/sites/{pageJsonFileName}.json.z` (HTTP 200, plain JSON despite
+the `.z`), and the ids are listed in the page HTML. The page sampled held prospectus
+boilerplate, so whether live NAV sits there or behind
+`/_api/wix-code-public-dispatcher-ng/siteview` is unresolved.
+
+### Blocked to plain clients — do not re-probe
+
+CIRO halts **403** (curl *and* WebFetch); SEDAR+ Radware bot wall, needs a headed browser;
+CSE `/wp-json` **500**, `/api/bulletins` 404; Cboe Canada halts 404; `api.neo.inc` no DNS;
+Alpha Vantage `LISTING_STATUS` returns **zero TSX rows** (US-only); FMP M&A is SEC-derived;
+InsideArbitrage is US-only; TMX/CDS bulletin feeds are commercial.
+
+**Methodology note:** WebFetch and plain `curl` have different TLS fingerprints and egress, so
+"WebFetch retrieved it" is *not* evidence a script can. Verify with the client the code will
+actually use.
+
 ### What is NOT available anywhere checked
 
 - **Net asset value for Canadian closed-end funds and split corps.** Null in TradingView for
@@ -553,3 +672,10 @@ into each row. Any backtest needs snapshots captured forward, or another source.
 - **Dividend declaration / announcement dates**, in any source checked. This is why the
   special-dividend screen cannot test the announcement-day reaction; see
   [special_dividend_screen.md](special_dividend_screen.md) §2.
+- **Any bulk Canadian corporate-action feed** — no merger/tender/split/delist/halt fields in
+  TradingView, and no free third-party API with real TSX/TSXV M&A coverage. See
+  [canadian_corporate_actions.md](canadian_corporate_actions.md).
+- **Rights offerings**, in any form. No `.RT`/`.WT` tickers exist in the scanner and SEDAR+ is
+  unreachable, so the Form 45-106F14 notice cannot be read before the record date.
+- **A free Canadian trading-halt feed.** CIRO's is 403; the halt press releases on newswire.ca
+  are the only unblocked route.
