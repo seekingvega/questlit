@@ -158,6 +158,85 @@ greedy: `.U` would also drop `.UN` and `.US` names.
 | `NEO:FEC` | `FEC.NE` |
 | `CSE:XYZ` | `XYZ.CN` |
 
+### Due bills
+
+**When a due bill is in force, `ex_date` holds the *record* date and the real
+ex-date is not reported at all.** This is the one data defect in the screen that
+can cost you the entire distribution, and it hides because the two dates are
+normally the same: under T+1 settlement the ex-date and the record date fall on
+the same day, so it never matters which one a calendar means.
+
+A due bill breaks that equality. When a distribution is larger than roughly
+**25% of the share price**, the exchange defers the ex-date to the **first
+trading day after the payment date**, so the stock does not gap down weeks
+before anyone is actually paid. Through the gap — the **due bills period**,
+running from the record date to the close on the payment date — the shares keep
+trading *cum-distribution* with a due bill attached, and the entitlement moves
+with the shares rather than staying with the record-date holder.
+
+#### Worked example: ORC.B, September 2026
+
+CAD 1.50 on a 2.38 stock — 63% of price, so well past the threshold.
+([Orca press release, 2026-09-28](https://orcaenergygroup.com/wp-content/uploads/2026/09/News-Release-Q3-2026-Special-Cash-Distribution-Final.pdf))
+
+| Event | Date | What the screen reported |
+|---|---|---|
+| Record date | 2026-10-05 | reported as `ex_date` |
+| Due bills period | 2026-10-05 → close 2026-10-19 | not reported |
+| Payment date | 2026-10-19 | reported correctly |
+| **Ex-distribution date** | **2026-10-20** | **not reported at all** |
+
+The `ex_date` column was **15 days early** and named a different event. Acting
+on it — "buy by 2026-10-02, sell on the ex-date" — would have sold the
+entitlement away on 2026-10-05 for nothing.
+
+#### What it changes
+
+The two consequences cut in opposite directions, which is why one rule of thumb
+cannot cover both:
+
+- **A buyer has longer than the calendar implies.** Any trade up to the close on
+  the payment date carries the entitlement. A purchase on 2026-10-19 still
+  collects the full CAD 1.50 — entitlement is binary, never pro-rated by holding
+  period. There is no edge in it, though: the cum-distribution price already
+  embeds the cash, and the stub trades ex at roughly `close − 1.50` the next day.
+- **A holder must hold longer than the usual rule implies.** Selling during the
+  due bills period sells the entitlement with the shares, **even for a
+  record-date holder**. The familiar "you may sell on the ex-date and keep it"
+  does not apply until the real ex-date, 2026-10-20.
+
+#### How to detect it
+
+The issuer's release is the authority; the exchange calendar is not. Grep it for
+**"due bill"** — the phrasing is boilerplate, and Orca's is the pattern:
+
+> "Any trades executed on the TSX Venture Exchange during the Due Bills Period
+> will be identified to ensure that **purchasers** of Common Shares **receive
+> entitlement** to the Special Distribution, whereby **sellers** of Common Shares
+> during the Due Bills Period **will also sell their entitlement** to the Special
+> Distribution to the respective purchasers of such Common Shares."
+
+Wealthsimple's [Understanding due
+bills](https://help.wealthsimple.com/hc/en-ca/articles/4453037331099-Understanding-due-bills)
+adds two useful qualifications: the 25% figure is **typical rather than
+binding** (a due bill can apply below it), and the transfer is **automatic** on
+an electronic platform, so it is not counterparty risk to be managed.
+
+#### Payment path, and the one open question
+
+A buyer during the due bills period is **not paid by the issuer**. The company
+pays the record-date holder on the payment date; the due bill claws that back
+and redeems to the buyer on the redemption date — for ORC.B, 2026-10-20, which
+is also the last settlement day for trades executed in the period.
+
+That indirection has a tax consequence nobody has confirmed. A distribution
+received directly from the issuer keeps its character on the slip; a due bill
+payment is compensatory, from another shareholder. When the distribution may be
+**return of capital** — Orca published the Class B paid-up capital (~CAD 46.0m)
+but did **not** characterize the payment — that difference decides whether it
+reduces ACB or is taxed as income. Ask the broker before choosing a side of the
+record date.
+
 ## 6. Weekly workflow
 
 Run `/div-screen`, then for each row flagged `yes` or `unknown`:
@@ -172,8 +251,14 @@ Run `/div-screen`, then for each row flagged `yes` or `unknown`:
    deep link) and look at the day the dividend was announced. Little price or
    volume reaction suggests the market has not absorbed it.
 4. **Check liquidity against your size**, remembering the drift in §5.
-5. **Mind the ex-date.** You must hold *through* the open on the ex-date to be
-   entitled. Buying on the ex-date is too late.
+5. **Mind the ex-date — and check it is really the ex-date.** You must hold
+   *through* the open on the ex-date to be entitled, and buying on the ex-date
+   is too late. That rule is sound only when the date is right: for a
+   distribution above ~25% of share price the reported `ex_date` is the record
+   date and the true ex-date falls the day after payment, up to three weeks
+   later. Read the issuer's release for the words "due bill" before trusting
+   the column — see **§5 → Due bills**, which also covers why selling during
+   the due bills period forfeits the distribution.
 
 After trading, the **Closed Trades** page shows the round-trip. Expect it to sit
 under **Losers** until the dividend actually pays, since only the share leg has
@@ -276,3 +361,56 @@ TradingView" for this branch.
 - **Timezone is fine.** HK ex-dates stamp at 11:59 UTC (19:59 HKT), so `_to_date`
   lands on the right calendar day and the window bounds do not clip. No change
   needed.
+
+### 7.6 Entitlement dates
+
+HKEX filings publish the **whole date chain**, which the screen's calendar does
+not carry. An issuer's *Cash Dividend Announcement* (form **EF001**) states the
+ex-date, the transfer-lodgement cutoff, the book-close period, the record date
+and the payment date. Pull it from HKEXnews before acting on a Hong Kong row.
+
+HKEX:2877 (China Shineway Pharmaceutical), September 2026, is the worked example
+([EF001, 2026-09-18](https://www.hkexnews.hk/listedco/listconews/sehk/2026/0918/2026091800151.pdf)):
+
+| Event | Date |
+|---|---|
+| Announcement | 2026-09-18 (Fri) |
+| **Last cum-dividend trading day** | **2026-09-30 (Wed)** — derived, see below |
+| Ex-dividend date | 2026-10-02 (Fri) |
+| Latest time to lodge transfer documents | 2026-10-05 16:30 (Mon) |
+| Book close period | 2026-10-06 → 2026-10-07 |
+| Record date | 2026-10-07 (Wed) |
+| Payment date | 2026-10-15 (Thu) |
+
+**The ex-date precedes the record date by five days**, because HKEX settles
+**T+2**. Three different shapes now appear in this doc, so do not carry an
+intuition from one market to another:
+
+| | ordering |
+|---|---|
+| Canada, normal | T+1 makes ex-date and record date **coincide** |
+| Canada, due bill (§5) | ex-date falls **after** the payment date — inverted |
+| **Hong Kong** | ex-date falls **before** the record date — textbook ordering, but with a visible gap |
+
+**"Latest time to lodge transfer documents" is a registrar deadline, not an
+entitlement deadline.** This is the line most likely to be misread, because it
+looks like a cutoff to qualify. It is the cutoff for a holder of a *physical
+share certificate* to register a transfer into their own name before the books
+close. Shares held through a broker sit with **HKSCC Nominees** in CCASS, and
+entitlement follows the CCASS position on the record date — nothing is lodged
+with a registrar on your behalf. The ordinary rule in §6 step 5 applies
+unchanged: buy before the ex-date, and selling on or after it keeps the dividend.
+
+**The holiday calendar sets the last cum-dividend day, not the ex-date alone.**
+Here the ex-date is Friday 2 October, but **1 October is China National Day and
+HKEX is closed**, so the last session on which the shares trade cum-dividend is
+**Wednesday 30 September** — two calendar days earlier than a naive reading
+gives. The published chain corroborates the derivation: 30 Sep + T+2 lands on
+5 October, exactly the lodgement cutoff, which is what that cutoff is for.
+Confirm the holiday against the HKEX calendar rather than assuming it.
+
+**The screen's `ex_date` was correct on this row** — it reported `2026-10-02`,
+matching the filing. The due-bill defect in §5 is a *Canadian* observation about
+large distributions; it is not a reason to distrust the field on every market.
+Hong Kong's gap between ex-date and record date is ordinary settlement mechanics,
+not a mislabelled column.
