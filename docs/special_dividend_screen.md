@@ -1,8 +1,9 @@
 # Special-dividend screen
 
-A weekly hunt for **special dividends that are large relative to the stock's
+A **daily** hunt for **special dividends that are large relative to the stock's
 daily range**. Run it with `/div-screen`, or directly via
-`scripts/tv_dividend_calendar.py`.
+`scripts/tv_dividend_calendar.py`. The cadence is load-bearing: §5 records a
+flagged row that was visible at default settings for roughly one day.
 
 ## 1. What the screen looks for
 
@@ -11,7 +12,7 @@ daily range**. Run it with `/div-screen`, or directly via
 | `div/atr` ≥ 1.5 | `--min-div-atr 1.5` | The dividend must be big next to the stock's normal daily movement, or the drop on the ex-date swamps it. |
 | Out of rhythm with the regular payout | `special == yes` | A regular dividend is already priced in. A one-off is the opportunity. |
 | Liquidity ≥ 10k CAD/day | `--min-dollar-traded 10000` | Below this you cannot get filled without moving the price. |
-| Ex-date in the next 14 days | `--days-ahead 14` | Enough lead time to buy before the ex-date. |
+| Ex-date in the next 14 days | `--days-ahead 14` | Enough lead time to buy before the ex-date — **for an ordinary dividend**. A due-bill name's corrected ex-date can fall outside this window while the trade is still live (§5 → Due bills). |
 
 ### The motivating trade
 
@@ -119,7 +120,8 @@ Check these by hand before acting on any flagged row.
    as special but trade very differently. Confirm it is cash.
 8. **Stale calendar entries.** The upcoming amount is sometimes an estimate
    carried over from the previous payment, so a declared special can show up a
-   day or two late. Running the screen more than weekly catches more.
+   day or two late. Running the screen more than weekly catches more — §5 →
+   Due bills measures a case where the visible window was about one day.
 
 ## 5. Data gotchas
 
@@ -127,7 +129,7 @@ Check these by hand before acting on any flagged row.
 **ORC.A** (≈348 shares/day) as the primary issue and **ORC.B** (the liquid
 class you can actually trade) as *not* primary. Passing `--primary-only` would
 have hidden the trade that motivated this whole screen. The flag exists on the
-script but the weekly command does not use it. To dedupe cross-listings, prefer
+script but the standard command does not use it. To dedupe cross-listings, prefer
 keeping the row with the highest `avg_dollar_traded_10d`.
 
 **Liquidity drifts around the event.** ORC.B averaged ~21k CAD/day when the
@@ -139,7 +141,7 @@ filter, and lower it when the list looks thin.
 (`HISU.U`, `PSU.U`, `MNU.U`, `UBIL.U` …) hold a near-constant NAV, so their ATR
 is tiny and `div/atr` explodes into double digits on an ordinary monthly
 distribution. They also have no DPS, so they all read `unknown`. In one test
-window, keeping funds gave **309 fund rows against 1 stock row**. The weekly
+window, keeping funds gave **309 fund rows against 1 stock row**. The standard
 command therefore passes `--stocks-only`; drop that flag if you ever want to
 screen funds deliberately.
 
@@ -237,9 +239,46 @@ but did **not** characterize the payment — that difference decides whether it
 reduces ACB or is taxed as income. Ask the broker before choosing a side of the
 record date.
 
-## 6. Weekly workflow
+#### The calendar corrects itself, and the correction hides the row
 
-Run `/div-screen`, then for each row flagged `yes` or `unknown`:
+The defect above is **transient, not permanent**. TradingView publishes the
+record date first and swaps in the true ex-date later. That sounds like good
+news, except that the correction is what makes the row disappear.
+
+Observed live on ORC.B, every point below from a real run:
+
+| When (EST) | What the default screen showed |
+|---|---|
+| 2026-09-26 and 2026-09-28 runs | no ORC.B — declared 2026-09-28, not yet in the calendar |
+| 2026-09-30 ~09:00 | `TSXV:ORC.B`, `ex_date` **2026-10-05**, `div/atr` 14.27, close 2.38, liquidity 15,136, `special == yes` |
+| 2026-09-30 ~10:40 | **gone** — only the two Laurentian rows left |
+| same run, `--days-ahead 30` | back, with `ex_date` **2026-10-20**, close 2.86, liquidity 38,503 |
+
+30 September + 14 days = 14 October, so once `ex_date` moved to the 20th the row
+fell outside the default window.
+
+Two separate lessons, and the second is the one that is easy to miss:
+
+1. **Run the screen daily.** The row was visible at default settings for about
+   one day. A weekly cadence would have missed the only `special == yes` the
+   Canadian screen has produced. This is §4.8 with a measurement attached.
+2. **Daily is necessary but not sufficient.** The correction pushed the row out
+   of view *because the opportunity got longer* — three weeks of lead time
+   instead of five days. A corrected due-bill name stays invisible to
+   `--days-ahead 14` for exactly as long as it remains actionable. The 09:00 run
+   caught this one by about an hour, which is luck rather than method.
+
+So: **when a row that was flagged previously disappears, re-run with a wider
+`--days-ahead` before concluding it is gone**, and sweep wide periodically. A
+vanished row may mean the trade is over, or it may mean the trade got better.
+
+## 6. Daily workflow
+
+Run it **daily**, not weekly — see the ORC.B timeline in §5 → Due bills for what
+a weekly cadence would have cost. `/pre-open-checks` runs this alongside the
+position check each morning.
+
+Then, for each row flagged `yes` or `unknown`:
 
 1. **Confirm the dividend is real and special.** Open the company's press
    release or TradingView's dividend history. A row flagged from `fy` alone
