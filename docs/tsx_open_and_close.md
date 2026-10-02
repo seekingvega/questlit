@@ -4,6 +4,9 @@ Mechanics of the two call auctions on Toronto Stock Exchange and TSX Venture, an
 the four order types that exist only to trade in them: **MOO**, **LOO**, **MOC** and
 **LOC**.
 
+For the Hong Kong equivalent — which differs on almost every axis — see
+[hkex_open_and_close.md](hkex_open_and_close.md).
+
 Primary source throughout is TMX's **Order Types and Functionality Guide, Version 1.77,
 September 14, 2026** — a bare `§` below always refers to **that document**; this
 document's own sections are written as *part 3*, *part 5.2* and so on. Cross-checked against
