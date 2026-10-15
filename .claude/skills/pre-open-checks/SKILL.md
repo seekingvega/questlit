@@ -1,35 +1,39 @@
 ---
 name: pre-open-checks
-description: "Pre-market sweep before the TSX open: runs the daily position-risk check and the special-dividend screen for both Canada and Hong Kong, then reports one combined summary of what is worth flagging and what changed since the last run. Use when the user wants their morning or pre-open check, asks what needs attention before the market opens, wants all the daily screens run at once, or invokes /pre-open-checks."
+description: "Pre-market sweep before the TSX open: runs the daily position-risk check, the book's ex-dividend calendar, and the special-dividend screen for both Canada and Hong Kong, then reports one combined summary of what is worth flagging and what changed since the last run. Use when the user wants their morning or pre-open check, asks what needs attention before the market opens, wants all the daily screens run at once, or invokes /pre-open-checks."
 ---
 
 The once-a-morning sweep, meant to run **around 07:00 EST** — well before the TSX
-open, and after Hong Kong has closed. It is a wrapper: it runs three checks that
+open, and after Hong Kong has closed. It is a wrapper: it runs four checks that
 already exist and merges them into **one summary that leads with what changed**.
 
 ## Run it
 
-Invoke these three skills, in this order:
+Invoke these four skills, in this order — the two book-level checks first, then
+the two market-wide screens:
 
 1. `/position-risk`
-2. `/div-screen canada`
-3. `/div-screen hong kong`
+2. `/holdings-ex-div`
+3. `/div-screen canada`
+4. `/div-screen hong kong`
 
-**Naming the market on lines 2 and 3 is load-bearing.** `/div-screen` normally
+**Naming the market on lines 3 and 4 is load-bearing.** `/div-screen` normally
 asks which market before running, and its own instructions permit skipping that
 question only when the invocation names one. So:
 
 - **Do not ask the user which market.** The answer is always both.
 - **Do not run a branch twice**, and do not collapse the two into one call. They
   use different thresholds and a different special-dividend rule.
-- If a run fails, report that section as failed and still deliver the other two.
-  A Questrade timeout on position risk is not a reason to withhold the screens.
+- If a run fails, report that section as failed and still deliver the other
+  three. A Questrade timeout on the Questrade-backed checks is not a reason to
+  withhold the screens, and a TradingView failure is not a reason to withhold
+  position risk.
 
 This is the only skill in the repo that calls other skills rather than repeating
 their commands. That is deliberate: the `uv run` invocations and their
-load-bearing flags stay single-sourced in `div-screen/SKILL.md` and
-`position-risk/SKILL.md`. **If you find yourself copying a command in here,
-stop** — change it there instead.
+load-bearing flags stay single-sourced in `div-screen/SKILL.md`,
+`position-risk/SKILL.md` and `holdings-ex-div/SKILL.md`. **If you find yourself
+copying a command in here, stop** — change it there instead.
 
 ## What changed
 
@@ -37,7 +41,8 @@ Lead with the delta. Compare against the previous `/pre-open-checks` run
 **in this conversation**.
 
 - If a prior run is in context, say what is **new** since it: new alert flags,
-  positions that entered or left the book, a `special` row that was not there
+  positions that entered or left the book, an ex-date that has moved from
+  "three sessions out" to "today", a `special` row that was not there
   yesterday. Mark those clearly.
 - If **no** prior run is in context — a fresh session, or an older run that has
   been compacted away — **say so** and present this run as a **baseline**. Never
@@ -53,22 +58,31 @@ Lead with the delta. Compare against the previous `/pre-open-checks` run
 Open with **one headline line** naming the counts, so the whole thing can be read
 in a glance:
 
-> *2 new stop-near alerts · 1 new special in Canada · Hong Kong unchanged*
+> *2 new stop-near alerts · 1 holding ex-div today · 1 new Canadian
+> special · Hong Kong unchanged*
 
-Then three sections in fixed order — **Position risk**, **Canada**, **Hong Kong** —
-each following the presentation rules of the skill that produced it. In
-particular:
+Then four sections in fixed order — **Position risk**, **Ex-dividend**,
+**Canada**, **Hong Kong** — each following the presentation rules of the skill
+that produced it. In particular:
 
-- The CSVs already arrive sorted loudest-first. **Do not re-sort them.**
+- The CSVs already arrive sorted — loudest-first from the risk and dividend
+  screens, earliest ex-date first from the ex-dividend check. **Do not re-sort
+  them.**
 - Keep the per-row interpretation lines those skills call for: dollar distance on
   a `stop-near`, a note when `move_atr` and `bar_atr` disagree in sign, the
   liquidity caveat when `avg_dollar_traded_10d` is within ~2x of the floor.
-- Link symbols to their `candles_link` (Canada) or `tv_link` (Hong Kong).
+- Link symbols to their `candles_link` (Canada) or `tv_link` (Hong Kong). The
+  ex-dividend check emits no link column; leave those symbols unlinked rather
+  than inventing a URL.
+- Keep the ex-dividend sections split the way that skill splits them —
+  positions and working orders are different facts, and the CSV's `source`
+  column is what carries the split.
 
 **A quiet morning is one or two lines total.** Say nothing flagged, give the
 unprotected count, and stop. Most mornings will be quiet — a 2-ATR daily bar is
-roughly a once-a-month event per name, and the Canadian screen yields about one
-candidate a week. Padding a quiet day makes the loud ones harder to spot.
+roughly a once-a-month event per name, the Canadian screen yields about one
+candidate a week, and on a book of this size the ex-dividend window is empty
+most days. Padding a quiet day makes the loud ones harder to spot.
 
 ## Timing
 
@@ -84,6 +98,10 @@ State which session the numbers are for. At 07:00 EST:
   candidate.
 - Canada is the straightforward one: the TSX has not opened, so an ex-date today
   is still actionable at the open.
+- The **ex-dividend** section is the one place where a *today* date is already
+  settled rather than pending: entitlement was decided at yesterday's close, so
+  a holding going ex today will gap at the open and the cheque is already
+  earned or already missed. Say which, and do not present it as a decision.
 
 Mind holidays on both sides — they move the last cum-dividend session earlier than
 the ex-date implies (see `docs/special_dividend_screen.md` §7.6).
