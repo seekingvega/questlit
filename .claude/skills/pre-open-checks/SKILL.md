@@ -9,12 +9,13 @@ already exist and merges them into **one summary that leads with what changed**.
 
 ## Run it
 
-Four checks, in this order. The first three are existing skills:
+Five checks, in this order. The first three are existing skills:
 
 1. `/position-risk`
 2. `/div-screen canada`
 3. `/div-screen hong kong`
 4. The ex-dividend check on held positions — see the section below.
+5. The ex-dividend check on open entry orders — see the section after it.
 
 **Naming the market on lines 2 and 3 is load-bearing.** `/div-screen` normally
 asks which market before running, and its own instructions permit skipping that
@@ -32,8 +33,9 @@ their load-bearing flags stay single-sourced in `div-screen/SKILL.md` and
 `position-risk/SKILL.md`. **If you find yourself copying one of those commands
 in here, stop** — change it there instead.
 
-Step 4 is the deliberate exception, because no existing skill produces what it
-needs. Its two commands are spelled out below with the reasoning for each.
+Steps 4 and 5 are the deliberate exceptions, because no existing skill
+produces what they need. Their commands are spelled out below with the reasoning
+for each.
 
 ## Ex-dividend on held positions
 
@@ -95,6 +97,48 @@ ones — at three days the list stays short. One table: symbol, ex-date, dividen
 
 Report the numbers. **Do not recommend a stop level.**
 
+## Ex-dividend on open entry orders
+
+**Why:** the mirror image of step 4. A **buy limit resting below the market**
+gets filled by the same mechanical ex-drop — you buy ex-dividend at a price set
+while the stock was cum, and the "dip" that filled you was the dividend leaving.
+
+One command, its own script:
+
+```
+uv run python -m scripts.open_orders_exdiv --format csv --links
+```
+
+It is a separate script rather than a `position_risk` flag for two reasons that
+are easy to get wrong, both documented in its module docstring:
+
+- **It enumerates accounts from `get_accounts()`, not from positions.** An entry
+  order is by nature on a symbol you don't hold, and may sit in an account that
+  holds nothing (the FHSA). `position_risk`'s account loop would never see it.
+- **It collapses each order chain to its newest revision *before* dropping dead
+  states.** The other order round resurrects an old `Activated` row after a
+  cancellation — the ORC.B stop on 2026-10-05.
+
+Scope is deliberately narrow: **Buy Limit entries only** (plain and bracket
+entry legs), **Canadian listings only**, a **14-day** window. Buy-stop
+breakouts, short entries and every exit order are out. A symbol with a
+non-Canadian suffix is flagged `not-covered`, never silently skipped.
+
+### Presenting it
+
+The script's `flags` column carries the tiering — do not re-sort:
+
+- **Loud:** `drop-reaches-limit` (`close − dividend ≤ limit`, the false-fill
+  case) and `marketable` (the limit already sits at or above the market).
+  Give the dollar figures — `close − limit` against the dividend — not just
+  `ex_drop_atr`.
+- **Quiet:** every other entry order going ex in the window (`ex-soon`), one
+  compact line with symbol, account and ex-date.
+- `no-data` means Questrade returned no candles; say so rather than letting the
+  row read as clear.
+
+Report the numbers. **Do not recommend a limit level.**
+
 ## What changed
 
 Lead with the delta. Compare against the previous `/pre-open-checks` run
@@ -117,11 +161,12 @@ Lead with the delta. Compare against the previous `/pre-open-checks` run
 Open with **one headline line** naming the counts, so the whole thing can be read
 in a glance:
 
-> *2 new stop-near alerts · 1 ex-date threatens a stop · 1 new special in Canada · Hong Kong unchanged*
+> *2 new stop-near alerts · 1 ex-date threatens a stop · 1 buy limit reachable by an ex-drop · 1 new special in Canada · Hong Kong unchanged*
 
-Then four sections in fixed order — **Position risk**, **Ex-dividend on held
-positions**, **Canada**, **Hong Kong** — each following the presentation rules of
-the skill or section that produced it. In particular:
+Then five sections in fixed order — **Position risk**, **Ex-dividend on held
+positions**, **Ex-dividend on open entry orders**, **Canada**, **Hong Kong** —
+each following the presentation rules of the skill or section that produced it.
+In particular:
 
 - The CSVs already arrive sorted loudest-first. **Do not re-sort them.**
 - Keep the per-row interpretation lines those skills call for: dollar distance on
