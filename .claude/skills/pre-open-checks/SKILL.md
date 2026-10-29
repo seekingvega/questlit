@@ -37,6 +37,23 @@ Steps 4 and 5 are the deliberate exceptions, because no existing skill
 produces what they need. Their commands are spelled out below with the reasoning
 for each.
 
+**Run steps 1, 4 and 5 one after another, never in parallel.** All three hit
+Questrade's account-scoped endpoints (positions, orders, candles) across every
+account, and together they exceed its per-account burst limit. On 2026-10-29
+five parallel runs produced `429 Too Many Requests` on all three, and the
+penalty lingered for minutes, lifting account by account — retrying inside it
+only extended it. Steps 2 and 3 are TradingView calls and can run alongside
+anything. If a 429 does hit: do not retry blind; deliver steps 2–3, then poll
+**every account** (`GET /v1/accounts/{n}/positions`, one at a time, 30s apart)
+until all of them return 200 before re-running. The penalty is **per account**
+— one answering 200 says nothing about the others, and a poll that watches a
+single account declares "clear" while the rest are still blocked.
+
+To halve the load, run `position_risk --format csv --all` **once** and derive
+step 1 from it (the rows with any flag) rather than running the script twice;
+`/position-risk` documents `--all` as its own override, so this is still that
+skill's behaviour. Then run step 5 on its own.
+
 ## Ex-dividend on held positions
 
 **Why:** a stock drops by roughly the dividend on its ex-date, and **Canadian
