@@ -43,11 +43,14 @@ account, and together they exceed its per-account burst limit. On 2026-10-29
 five parallel runs produced `429 Too Many Requests` on all three, and the
 penalty lingered for minutes, lifting account by account — retrying inside it
 only extended it. Steps 2 and 3 are TradingView calls and can run alongside
-anything. If a 429 does hit: do not retry blind; deliver steps 2–3, then poll
-**every account** (`GET /v1/accounts/{n}/positions`, one at a time, 30s apart)
-until all of them return 200 before re-running. The penalty is **per account**
-— one answering 200 says nothing about the others, and a poll that watches a
-single account declares "clear" while the rest are still blocked.
+anything. If a 429 does hit: do not retry blind; deliver steps 2–3, then wait
+for the penalty to lift before re-running — and test for that correctly. **A
+spaced probe proves nothing**: calls ≥ 1 s apart return 200 the whole time the
+penalty is live, because what it throttles is the *gap*, not the count. The
+only valid test is **two account-scoped calls back-to-back** (e.g. positions
+on two accounts with no sleep between); the penalty has lifted when both
+return 200. Probe that pair no more than every few minutes — each probe is two
+calls and a tight loop re-arms what you are waiting out.
 
 To halve the load, run `position_risk --format csv --all` **once** and derive
 step 1 from it (the rows with any flag) rather than running the script twice;
