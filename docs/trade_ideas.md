@@ -507,7 +507,15 @@ logic in [special_dividend_screen.md](special_dividend_screen.md) cannot classif
 and returns `unknown` for all of them.
 
 **Null for split corps:** `nav` and `nav_discount_premium`, for all 18 Canadian ones.
-Also `aum` and `expense_ratio`.
+Also `aum` and `expense_ratio`. **Those three do populate for ETFs** (measured 2026-10-28 on
+48 Canadian cash-ETF listings: `expense_ratio` 0.11–0.73%, `aum` and `nav` present on all
+but two) — the null was a split-corp finding, not a field finding. Two gotchas on ETFs:
+`nav` is reported in **CAD even for a USD-listed fund** (PSU.U close 100.29 USD, nav
+140.99), so a naive premium is off by the FX rate; and **`dividends_yield` is null for every
+USD-denominated fund** (PSU.U, UCSH.U, HISU.U, UBIL.U, MNU.U, ZUS.U) because
+`dividend_amount_recent` on those rows is quoted in **CAD** against a USD close (PSU.U 0.438
+vs Questrade's 0.3119 USD — the ratio is USD/CAD). The same dual-currency bug as HKEX
+counters in `special_dividend_screen.md` §7; `cash_etf_screen.md` §4.3 has the table.
 
 **Never confirmed working on any Canadian name:** `dividend_declaration_date`,
 `dividend_type`, `dividend_special`, `dividend_frequency`, `dividend_record_date_upcoming`,

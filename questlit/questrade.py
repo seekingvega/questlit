@@ -344,6 +344,32 @@ class QuestradeClient:
                 return int(row["symbolId"])
         raise ValueError(f"No exact symbol match for {symbol!r}")
 
+    def get_symbol_details(self, symbol: str) -> dict[str, Any]:
+        """Return Questrade's detail record for an exact ticker match.
+
+        Resolves ``symbol`` to its numeric id and fetches ``GET /v1/symbols/{id}``.
+        The record carries fields the search row does not — ``dividend`` (the
+        latest declared per-share amount, **in the listing's own currency**),
+        ``yield``, ``exDate``, ``dividendDate``, ``currency`` — which is what the
+        cash-ETF screen needs, since TradingView quotes a USD-listed Canadian
+        fund's distribution in CAD.
+
+        Args:
+            symbol: Exact Questrade ticker, e.g. ``"PSU.U.TO"``.
+
+        Returns:
+            The first entry of the response's ``symbols`` list.
+
+        Raises:
+            ValueError: If no exact ticker match exists or the detail call
+                returns no record.
+        """
+        symbol_id = self._resolve_symbol_id(symbol)
+        rows = self._get(f"v1/symbols/{symbol_id}").get("symbols", [])
+        if not rows:
+            raise ValueError(f"No symbol details returned for {symbol!r}")
+        return rows[0]
+
     def get_candles(
         self,
         symbol: str,
