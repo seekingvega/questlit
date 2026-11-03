@@ -170,3 +170,40 @@ Before acting on a hit, check by hand:
   find it and why it matters.
 - **For a split corp, how far is unit net asset value above $15?** That is the distance to a
   suspended distribution, and the leverage cuts both ways.
+
+## 9. Possible future improvements
+
+Not built. Recorded on 2026-11-03 after a run where all 12 weekly candidates failed stage 2.
+
+### The turn test probably reads a partial week
+
+`_fetch_weekly` requests candles up to `now`, and nothing drops the bar still in progress.
+If Questrade includes the current week, which is unverified, then `hist[-1]` in
+`weekly_momentum` reflects only the sessions so far. Run on a Tuesday, it compares two days
+of this week against all of last week, so the same week can pass on Tuesday and fail on
+Friday. The `wh_norm` pre-filter has the same issue: TradingView's `MACD.hist|1W` also
+includes the current week.
+
+**Proposed fix:** before computing MACD, drop any weekly candle whose `end` is still in the
+future, as `drop_incomplete_bar` in `scripts/position_risk.py` does for daily bars. Keep
+`hist[-1] > hist[-2]` unchanged, so it then compares the last two completed weeks. This
+makes the answer stable across the week. It also moves the `trending-up` structure test back
+one bar, so results will differ from the current behaviour. Confirm from a mid-week weekly
+payload that the partial bar is actually present before building it.
+
+### The turn has no tolerance and no window
+
+`turning_up` compares one bar against one bar, with no minimum size and no flag to control
+it. A histogram that flattens by a hair fails. The 2026-11-03 run lost all four
+trending-up candidates (OILY, EMAX, SUHI, CQHI) that way. Two options, both of which
+**loosen** the screen and so belong with `--weekly-hist-min` in §7 rather than replacing the
+strict default:
+
+- `--weekly-turn-min`: pass when `(hist[-1] − hist[-2]) / weekly ATR` is above this value,
+  normalised like the other two histogram tests. A slightly negative value admits a
+  histogram that is flattening rather than falling.
+- `--weekly-turn-bars N`: pass if the histogram rose on any of the last N steps. Default
+  **1**, which is today's test. This does **not** fix the partial-bar problem: N=2 still
+  lets the partial bar pass a row on its own. Make the bar-drop fix first. After that,
+  N=1 compares the last two completed weeks and N=2 means "turned within the last two
+  completed weeks".
