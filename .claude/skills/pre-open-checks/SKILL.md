@@ -4,12 +4,13 @@ description: "Pre-market sweep before the TSX open: runs the daily position-risk
 ---
 
 The once-a-morning sweep, meant to run **around 07:00 EST** — well before the TSX
-open, and after Hong Kong has closed. It is a wrapper: it runs three checks that
-already exist and merges them into **one summary that leads with what changed**.
+open, and after Hong Kong has closed. It is a wrapper: it runs seven checks —
+three existing skills plus four checks spelled out below — and merges them into
+**one summary that leads with what changed**.
 
 ## Run it
 
-Six checks, in this order. The first three are existing skills:
+Seven checks, in this order. The first three are existing skills:
 
 1. `/position-risk`
 2. `/div-screen canada`
@@ -265,6 +266,7 @@ in a glance:
 Then six sections in fixed order — **Position risk**, **Ex-dividend on held
 positions**, **Ex-dividend on open entry orders**, **Earnings on held
 positions and open entries**, **Canada**, **Hong Kong** —
+six sections for seven checks, because steps 6 and 7 share the Earnings section —
 each following the presentation rules of the skill or section that produced it.
 In particular:
 
