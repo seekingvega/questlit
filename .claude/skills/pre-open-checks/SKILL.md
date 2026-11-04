@@ -1,6 +1,6 @@
 ---
 name: pre-open-checks
-description: "Pre-market sweep before the TSX open: runs the daily position-risk check and the special-dividend screen for both Canada and Hong Kong, then reports one combined summary of what is worth flagging and what changed since the last run. Use when the user wants their morning or pre-open check, asks what needs attention before the market opens, wants all the daily screens run at once, or invokes /pre-open-checks."
+description: "Pre-market sweep before the TSX open: runs the daily position-risk check, the special-dividend screen for both Canada and Hong Kong, and the ex-dividend and earnings checks on both held positions and open entry orders, then reports one combined summary of what is worth flagging and what changed since the last run. Use when the user wants their morning or pre-open check, asks what needs attention before the market opens, wants all the daily screens run at once, or invokes /pre-open-checks."
 ---
 
 The once-a-morning sweep, meant to run **around 07:00 EST** — well before the TSX
@@ -9,13 +9,16 @@ already exist and merges them into **one summary that leads with what changed**.
 
 ## Run it
 
-Five checks, in this order. The first three are existing skills:
+Six checks, in this order. The first three are existing skills:
 
 1. `/position-risk`
 2. `/div-screen canada`
 3. `/div-screen hong kong`
 4. The ex-dividend check on held positions — see the section below.
 5. The ex-dividend check on open entry orders — see the section after it.
+6. The earnings check on held positions — see "Earnings on held positions and
+   open entries".
+7. The earnings check on open entry orders — same section.
 
 **Naming the market on lines 2 and 3 is load-bearing.** `/div-screen` normally
 asks which market before running, and its own instructions permit skipping that
@@ -33,7 +36,7 @@ their load-bearing flags stay single-sourced in `div-screen/SKILL.md` and
 `position-risk/SKILL.md`. **If you find yourself copying one of those commands
 in here, stop** — change it there instead.
 
-Steps 4 and 5 are the deliberate exceptions, because no existing skill
+Steps 4–7 are the deliberate exceptions, because no existing skill
 produces what they need. Their commands are spelled out below with the reasoning
 for each.
 
@@ -52,10 +55,14 @@ on two accounts with no sleep between); the penalty has lifted when both
 return 200. Probe that pair no more than every few minutes — each probe is two
 calls and a tight loop re-arms what you are waiting out.
 
-To halve the load, run `position_risk --format csv --all` **once** and derive
-step 1 from it (the rows with any flag) rather than running the script twice;
-`/position-risk` documents `--all` as its own override, so this is still that
-skill's behaviour. Then run step 5 on its own.
+To halve the load, run `position_risk --format csv --all` **once**, saving it
+to a file in the scratchpad, and derive step 1 from it (the rows with any flag)
+rather than running the script twice; `/position-risk` documents `--all` as its
+own override, so this is still that skill's behaviour. Steps 4 and 6 both read
+that same file. Step 5 follows the same pattern: run `open_orders_exdiv --all`
+**once**, save it, and step 7 reads that file too. **Steps 6 and 7 make no
+Questrade calls** (they read the saved CSVs and query TradingView), so each can
+run alongside steps 2–3 once its input file exists.
 
 ## Ex-dividend on held positions
 
@@ -123,11 +130,17 @@ Report the numbers. **Do not recommend a stop level.**
 gets filled by the same mechanical ex-drop — you buy ex-dividend at a price set
 while the stock was cum, and the "dip" that filled you was the dividend leaving.
 
-One command, its own script:
+One command, its own script, run with `--all` and **saved to a scratchpad
+file** because step 7 reads the same output:
 
 ```
-uv run python -m scripts.open_orders_exdiv --format csv --links
+uv run python -m scripts.open_orders_exdiv --all --format csv --links > <scratchpad>/entries.csv
 ```
+
+**Step 5's rows are the ones whose `flags` contain `ex-soon`.** That subset
+is exactly what the script prints without `--all` (its loud and quiet tiers
+are both `ex-soon` rows), already in the same severity order. The other rows
+are entries with no ex-date in the window. They belong to step 7, not here.
 
 It is a separate script rather than a `position_risk` flag for two reasons that
 are easy to get wrong, both documented in its module docstring:
@@ -159,6 +172,72 @@ The script's `flags` column carries the tiering — do not re-sort:
 
 Report the numbers. **Do not recommend a limit level.**
 
+## Earnings on held positions and open entries
+
+**Why, held positions (step 6):** an earnings report can gap a stock straight
+through its StopLimit, past the limit too. The order then sits unfilled below
+the market, so the stop protected against drift but not against the gap.
+
+**Why, open entries (step 7):** the mirror image, as step 5 is to step 4. A
+**buy limit resting below the market** gets filled by an earnings gap
+**down**. You buy at the open right after bad news, at a price you set before
+it. A gap up can't fill a buy limit, so only the downside counts.
+
+Two commands, each reading a CSV already saved for an earlier step:
+
+```
+uv run python -m scripts.tv_earnings_calendar --positions-csv <saved position_risk csv> \
+  --days-ahead 7 --format csv
+uv run python -m scripts.tv_earnings_calendar --orders-csv <saved open_orders_exdiv csv> \
+  --days-ahead 7 --format csv
+```
+
+The orders input is the **whole** `--all` file, not the `ex-soon` subset:
+an entry order with no dividend coming can still sit in front of an earnings
+report. Scope is the same as step 5: buy-limit entries only (plain and bracket
+entry legs), with accounts from `get_accounts()` so the FHSA is included.
+
+- **They make no Questrade calls.** They join the saved CSVs to TradingView's
+  calendar. Don't make them re-fetch positions or orders.
+- They cover **Canadian and US** listings (bare Questrade tickers map to the US
+  calendar), wider than step 5's Canada-only ex-div check. Hong Kong is not
+  covered; say so.
+- They start one session back, so an **after-close report from yesterday**,
+  which gaps at today's open, is included. That is the most urgent row at
+  07:00.
+- No floors and no `--stocks-only`. Funds simply don't report, so they don't
+  appear. Don't add filters.
+
+Each CSV arrives sorted soonest first, with threatened rows first within a
+session. **Do not re-sort.** Flags are documented in `docs/earnings_calendar.md` §4.
+
+### Presenting it
+
+Two sub-tables, held positions first.
+
+- **Held, loud:** `gaps-this-session` or `gaps-next-session` together with
+  `stop-in-gap-range`. Give the report date, before/after timing, the gap
+  session, and the stop cushion in **both dollars and ATRs** (`close − stop`).
+  Say plainly that a gap can skip a StopLimit.
+- **Held, quiet:** every other match, one line each: symbol, account, gap
+  session, stop_atr (or "no stop").
+- **Entries, loud:** a `gaps-*-session` flag together with
+  `limit-in-gap-range` (the limit sits within `--gap-atr` ATRs below close) or
+  `marketable` (the limit is at or above the last close, so it fills at the open
+  whatever the report says). Give `close − limit` in **dollars and ATRs**
+  (`gap_atr`) and the report timing.
+- **Entries, quiet:** every other matched entry, one line: symbol, account,
+  gap session, `gap_atr`. `no-data` means the order had no candles; say so.
+- Call out `date-estimated` (the date may move) and `time-unknown` (gap
+  session assumes the earlier one) rather than presenting them as firm.
+- `--gap-atr 2.0` is a heuristic, not a measured earnings move. Don't
+  present the flag as "will trigger."
+- An empty side is one line: "no held earnings in the next 7 days" or "no
+  entry order's stock reports in the next 7 days."
+
+Report the numbers. **Do not recommend a stop level, a limit level, or a
+trade.**
+
 ## What changed
 
 Lead with the delta. Compare against the previous `/pre-open-checks` run
@@ -181,10 +260,11 @@ Lead with the delta. Compare against the previous `/pre-open-checks` run
 Open with **one headline line** naming the counts, so the whole thing can be read
 in a glance:
 
-> *2 new stop-near alerts · 1 ex-date threatens a stop · 1 buy limit reachable by an ex-drop · 1 new special in Canada · Hong Kong unchanged*
+> *2 new stop-near alerts · 1 ex-date threatens a stop · 1 buy limit reachable by an ex-drop · 1 holding reports after the close tonight, stop 1.4 ATR · 1 buy limit 0.7 ATR under a before-open report · 1 new special in Canada · Hong Kong unchanged*
 
-Then five sections in fixed order — **Position risk**, **Ex-dividend on held
-positions**, **Ex-dividend on open entry orders**, **Canada**, **Hong Kong** —
+Then six sections in fixed order — **Position risk**, **Ex-dividend on held
+positions**, **Ex-dividend on open entry orders**, **Earnings on held
+positions and open entries**, **Canada**, **Hong Kong** —
 each following the presentation rules of the skill or section that produced it.
 In particular:
 

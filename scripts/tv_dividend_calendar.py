@@ -458,6 +458,60 @@ def tv_link(tv_symbol: str) -> str:
     return f"https://www.tradingview.com/symbols/{tv_symbol.upper().replace(':', '-')}/"
 
 
+def scanner_fetch(
+    market: str,
+    columns: list[str],
+    filters: list[dict],
+    sort_by: str,
+    sort_order: str = "asc",
+    label: str = "",
+) -> list[dict]:
+    """POST one query to the TradingView scanner and return every matching row.
+
+    Offset pagination is deliberately avoided: with many rows tied on the sort
+    key the API orders ties inconsistently per request, so rows shuffle across
+    page boundaries and some are silently dropped. Instead, when the first
+    request reports more rows than it returned, everything is re-fetched in one
+    request sized to ``totalCount`` (capped at ``MAX_RANGE``).
+
+    Args:
+        market: Scanner market, e.g. ``"canada"`` (see ``COUNTRY_TO_MARKET``).
+        columns: Field names to return, in order.
+        filters: Scanner filter clauses (``{"left", "operation", "right"}``).
+        sort_by: Field to sort on.
+        sort_order: ``"asc"`` or ``"desc"``.
+        label: Prefix for the truncation warning.
+
+    Returns:
+        The raw ``data`` items: ``{"s": "EXCHANGE:TICKER", "d": [values...]}``,
+        with ``d`` ordered as ``columns``.
+    """
+
+    def fetch(limit: int) -> dict:
+        payload = {
+            "columns": columns,
+            "filter": filters,
+            "sort": {"sortBy": sort_by, "sortOrder": sort_order},
+            "range": [0, limit],
+        }
+        resp = requests.post(
+            SCANNER_URL.format(market=market), json=payload, headers=HEADERS, timeout=30
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    body = fetch(PAGE_SIZE)
+    total = body.get("totalCount", 0)
+    if total > PAGE_SIZE:
+        if total > MAX_RANGE:
+            logger.warning(
+                f"{label or market}: {total} rows exceed MAX_RANGE={MAX_RANGE}; "
+                "result truncated"
+            )
+        body = fetch(min(total, MAX_RANGE))
+    return body.get("data", []) or []
+
+
 def _scan(
     market: str,
     family: str,
@@ -465,14 +519,8 @@ def _scan(
     end_s: int,
     extra_filters: list[dict] | None = None,
 ) -> list[dict]:
-    """Query one ex-dividend field family in a single request.
-
-    Offset pagination is deliberately avoided: with many rows tied on the same
-    ex-date the API orders ties inconsistently per request, so rows shuffle
-    across page boundaries and some are silently dropped. Instead, when the
-    first request reports more rows than it returned, everything is re-fetched
-    in one request sized to ``totalCount`` (capped at ``MAX_RANGE``).
-    """
+    """Query one ex-dividend field family in a single request (see
+    :func:`scanner_fetch` for why it never paginates)."""
     ex_date_field = f"dividend_ex_date_{family}"
     columns = [
         "name",
@@ -493,30 +541,10 @@ def _scan(
         {"left": ex_date_field, "operation": "in_range", "right": [start_s, end_s]}
     ] + (extra_filters or [])
 
-    def fetch(limit: int) -> dict:
-        payload = {
-            "columns": columns,
-            "filter": filters,
-            "sort": {"sortBy": ex_date_field, "sortOrder": "asc"},
-            "range": [0, limit],
-        }
-        resp = requests.post(
-            SCANNER_URL.format(market=market), json=payload, headers=HEADERS, timeout=30
-        )
-        resp.raise_for_status()
-        return resp.json()
-
-    body = fetch(PAGE_SIZE)
-    total = body.get("totalCount", 0)
-    if total > PAGE_SIZE:
-        if total > MAX_RANGE:
-            logger.warning(
-                f"{family}: {total} rows exceed MAX_RANGE={MAX_RANGE}; result truncated"
-            )
-        body = fetch(min(total, MAX_RANGE))
+    data = scanner_fetch(market, columns, filters, ex_date_field, label=family)
 
     rows: list[dict] = []
-    for item in body.get("data", []):
+    for item in data:
         (
             name,
             desc,
