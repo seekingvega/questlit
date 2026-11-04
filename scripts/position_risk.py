@@ -238,7 +238,10 @@ def _newest_per_chain(orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Collapse each ``chainId`` to its most recent revision.
 
     Args:
-        orders: Orders that already passed the type/side/state filters.
+        orders: Orders already filtered on chain-wide properties (type,
+            side, symbol). Do **not** pre-filter on state: a chain's newest
+            revision may be dead, and dropping it first would make an older
+            revision look current. Filter dead states on the result instead.
 
     Returns:
         One order per chain, in input order. An order carrying neither
@@ -286,8 +289,10 @@ def pick_stop_order(
 
     Questrade returns every revision of an order. Superseded rows come back as
     ``Replaced`` — inside a ``stateFilter=Open`` response, carrying the *old*
-    stop price — so they are dropped, and each ``chainId`` is then collapsed to
-    its newest revision. The tie-break on ``id`` is load-bearing: a replaced row
+    stop price. Each ``chainId`` is first collapsed to its newest revision, and
+    only then are dead states dropped; the reverse order would discard a
+    chain's final ``Canceled`` row and resurrect an older ``Activated`` one as
+    a live stop. The tie-break on ``id`` is load-bearing: a replaced row
     and the row that replaced it can share an ``updateTime`` to the millisecond,
     which would otherwise resolve to the stale price.
 
@@ -369,13 +374,30 @@ def pick_stop_order(
         ... ]
         >>> pick_stop_order(chain, "AAA", is_long=True)["stopPrice"]
         90.0
+
+        A stop edited and then cancelled leaves nothing live, even though its
+        earlier ``Activated`` revision is still in the response:
+
+        >>> chain = [
+        ...     {"symbol": "AAA", "orderType": "StopLimit", "side": "Sell",
+        ...      "id": 1, "chainId": 1, "state": "Activated",
+        ...      "stopPrice": 99.0, "updateTime": "2026-10-01T09:00:00"},
+        ...     {"symbol": "AAA", "orderType": "StopLimit", "side": "Sell",
+        ...      "id": 2, "chainId": 1, "state": "Canceled",
+        ...      "stopPrice": 99.0, "updateTime": "2026-10-05T08:46:31"},
+        ... ]
+        >>> pick_stop_order(chain, "AAA", is_long=True) is None
+        True
     """
     wanted_sides = CLOSE_LONG_SIDES if is_long else CLOSE_SHORT_SIDES
+    # Only properties shared by every revision of a chain (type, side, symbol)
+    # are filtered before the collapse. State and stop price are per-revision,
+    # so they are checked on the newest revision alone: filtering a chain's
+    # final Canceled row out first would leave an older Activated one looking
+    # live.
     matches: list[dict[str, Any]] = []
     for order in orders:
         if str(order.get("orderType", "")).lower() != STOP_ORDER_TYPE:
-            continue
-        if str(order.get("state", "")).lower() in DEAD_ORDER_STATES:
             continue
         if str(order.get("side", "")).lower() not in wanted_sides:
             continue
@@ -385,12 +407,15 @@ def pick_stop_order(
                 continue
         elif order.get("symbol") != symbol:
             continue
-        if not _is_number(order.get("stopPrice")):
-            continue
         matches.append(order)
-    if not matches:
+    current = [
+        o
+        for o in _newest_per_chain(matches)
+        if str(o.get("state", "")).lower() not in DEAD_ORDER_STATES
+        and _is_number(o.get("stopPrice"))
+    ]
+    if not current:
         return None
-    current = _newest_per_chain(matches)
     return max(current, key=lambda o: float(o["stopPrice"]) * (1 if is_long else -1))
 
 

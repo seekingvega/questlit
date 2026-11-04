@@ -195,6 +195,30 @@ def test_stale_chain_revision_does_not_outrank_its_successor() -> None:
     assert pick_stop_order(chain, "AAA", is_long=True)["stopPrice"] == 90.0
 
 
+def test_cancelled_chain_is_not_resurrected() -> None:
+    """A stop edited and then cancelled is gone, even though Questrade still
+    returns its earlier ``Activated`` revision. Dropping dead states before
+    collapsing the chain would report the 99.0 stop as live protection — the
+    ordering that hid the ORC.B stop cancellation on 2026-10-05. Input order
+    must not matter."""
+    chain = [
+        {"symbol": "AAA", "orderType": "StopLimit", "side": "Sell", "id": 1,
+         "chainId": 1, "state": "Activated", "stopPrice": 99.0,
+         "updateTime": "2026-10-01T09:00:00"},
+        {"symbol": "AAA", "orderType": "StopLimit", "side": "Sell", "id": 2,
+         "chainId": 1, "state": "Canceled", "stopPrice": 99.0,
+         "updateTime": "2026-10-05T08:46:31"},
+    ]
+    assert pick_stop_order(chain, "AAA", is_long=True) is None
+    assert pick_stop_order(chain[::-1], "AAA", is_long=True) is None
+
+    # A different, still-working chain on the same symbol is unaffected.
+    live = {"symbol": "AAA", "orderType": "StopLimit", "side": "Sell", "id": 9,
+            "chainId": 9, "state": "Accepted", "stopPrice": 92.0,
+            "updateTime": "2026-10-02T09:00:00"}
+    assert pick_stop_order(chain + [live], "AAA", is_long=True)["stopPrice"] == 92.0
+
+
 def test_separate_chains_still_compete_on_tightness() -> None:
     """Two genuinely different stops are two stops; the tightest binds."""
     orders = [
