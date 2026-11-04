@@ -225,7 +225,7 @@ deliberately does not do that regrouping itself — `--format csv` stays one fla
   reported in **CAD even for USD-listed funds** (PSU.U: close 100.29 USD, nav 140.99), so no
   premium/discount is computed.
 - Settlement, or what happens to a distribution on a unit bought the day before the ex-date.
-  `/holdings-ex-div` is the ex-date tool.
+  `/pre-open-checks` steps 4–5 check ex-dates against held positions and open buy limits.
 
 ## 9. Helpers, all doctested and network-free
 
