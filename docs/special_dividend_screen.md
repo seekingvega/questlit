@@ -122,6 +122,15 @@ Check these by hand before acting on any flagged row.
    carried over from the previous payment, so a declared special can show up a
    day or two late. Running the screen more than weekly catches more — §5 →
    Due bills measures a case where the visible window was about one day.
+9. **Per-10-shares declarations.** Mainland-incorporated issuers (H-shares)
+   declare "RMB x per 10 shares" and the calendar's `dividend_amount` carries
+   that figure as though it were per share, inflating `div/atr` and both DPS
+   ratios **tenfold**. Shenwan Hongyuan (6806) screened as a 27%-of-price
+   special on 2026-11-02; the EF001 read "HKD 0.583871 per 10 share" — an
+   ordinary 2.7% interim. The tell is the `Dividend declared` line in the
+   EF001, and an implied yield no ordinary payer could sustain. **This is the
+   most common false positive on the Hong Kong branch** and it preferentially
+   hits the largest, most liquid names.
 
 ## 5. Data gotchas
 
@@ -397,6 +406,10 @@ TradingView" for this branch.
 - **Scrip dividends.** Hong Kong companies frequently offer shares in lieu of
   cash with a default election. That is §4.7 with a much higher base rate, so
   confirm cash before acting on any Hong Kong row.
+- **H-shares declare per 10 shares, and the calendar reports it per share.**
+  Divide every H-share ratio by 10 before believing it (§4.9). The first
+  question on any mainland-incorporated name is whether the EF001 says
+  "per 10 share"; 6806 is the worked example.
 - **Timezone is fine.** HK ex-dates stamp at 11:59 UTC (19:59 HKT), so `_to_date`
   lands on the right calendar day and the window bounds do not clip. No change
   needed.
