@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from cmath import e
 from datetime import datetime, timedelta
+from millify import millify
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -391,8 +392,58 @@ def plot_ohlc(
     return fig
 
 
+@st.fragment
+def position_sizing(default_atr: float = 0.0):
+    cols = st.columns((3, 2))
+    with cols[0]:
+        entry = st.number_input("Entry Price", value=0.0, min_value=0.0)
+        stop = st.number_input("Stop Loss", value=0.0, min_value=0.0)
+        target = st.number_input("Target", value=0.0, min_value=0.0)
+    with cols[1]:
+        dollar_risk = st.number_input(
+            "Dollar at Risk", value=100, min_value=100, step=10
+        )
+        atr = st.number_input(
+            "ATR", value=default_atr, min_value=0.0, help="Average True Range"
+        )
+
+    if entry and stop and dollar_risk and target:
+        if entry < stop:
+            st.warning(f"Entry price must be greater than stop loss.")
+            return None
+        if target < entry:
+            st.warning(f"Target price must be greater than entry.")
+            return None
+
+        position = int(dollar_risk / (entry - stop))
+        position_size = position * entry
+        st.metric(
+            "Order Quantity",
+            f"{position} shares",
+            help="number of shares",
+            border=True,
+            delta=f"with stop at {(entry-stop)/atr:.1f} ATR" if atr else None,
+            delta_color="off",
+        )
+        st.metric(
+            "Position Size",
+            f"$ {millify(position_size, precision=2)}",
+            help=f"total value of the position: $ {position_size:,}",
+            border=True,
+        )
+        target_n = (target - entry) / (entry - stop)
+        cols[1].caption("Risk-Reward", help="?")
+        cols[1].badge(
+            f"{target_n:.2f}x",
+            color="green" if target_n > 2 else "blue" if target_n > 1 else "red",
+        )
+    else:
+        st.warning(":point_up: Please fill in all required fields.")
+    return {"entry": entry, "stop": stop, "target": target}
+
+
 def main() -> None:
-    st.set_page_config(layout="wide", initial_sidebar_state="collapsed")
+    st.set_page_config(layout="wide", initial_sidebar_state=350)
 
     # account selection
     accounts = st.session_state["accounts"]
@@ -426,7 +477,7 @@ def main() -> None:
         "Interval", _INTERVALS, index=3, key="interval", bind="query-params"
     )
     range_str = cols[2].text_input(
-        "Range", value="6m", key="range", bind="query-params"
+        "Range", value="9m", key="range", bind="query-params"
     )
     end = cols[3].date_input(
         "End",
@@ -461,7 +512,7 @@ def main() -> None:
                 "periods", value="11,22", help="comma separated"
             )
         with tab_vol:
-            do_volume_profile = st.toggle("Volume Profile", value=False)
+            do_volume_profile = st.toggle("Volume Profile", value=True)
             if do_volume_profile:
                 vol_interval = st.selectbox(
                     "Volume Profile Interval",
@@ -531,7 +582,10 @@ def main() -> None:
     add_shortcuts(symbol="cmd+/")
 
     # additional display container
-    etc_dis_container = st.sidebar.container()
+    stock_info_container = st.sidebar.expander(
+        "info", icon=":material/info:", expanded=True
+    )
+    etc_dis_container, tab_bidask = stock_info_container.tabs(["etc", "bid-ask"])
 
     # show monthly chart url if on daily chart
     if interval in ["OneDay"]:
@@ -548,13 +602,20 @@ def main() -> None:
         annotation_config_container = st.sidebar.expander(
             "annotation", icon=":material/settings:"
         )
-        with annotation_config_container:
+        tab_hist, tab_psize = annotation_config_container.tabs(
+            [
+                ":material/manage_history: trade history",
+                ":material/scale: position sizing",
+            ]
+        )
+        with tab_hist:
             show_orders = st.toggle("show orders", value=True)
             show_activities = st.toggle("show activities", value=True)
             arrow_size = st.slider("arrow size", min_value=5, max_value=20, value=10)
             arrow_opacity = st.slider(
                 "arrow opacity", min_value=0.1, max_value=1.0, value=0.6, step=0.05
             )
+        # tab_psize is used in Position Sizing below
 
         # let's load orders with start_ts and end_ts
         orders = (
@@ -680,6 +741,12 @@ def main() -> None:
                 f"{months:.0f} months of volume data (available since {start_date})"
             )
 
+    # Position sizing
+    with tab_psize:
+        sizing_dict = position_sizing(default_atr=df["ATR"].max())
+        # TODO: plot sizing_dict's entry, stop, target
+
+    # ETC container
     # add Market Structure
     if mkt_structure_int:
         if len(df) > mkt_structure_int:
@@ -694,7 +761,7 @@ def main() -> None:
                 help=f"{str_mkts} based on highs and lows computed from sliding window of {mkt_structure_int} bars",
             )
     if symbol.upper().endswith((".TO", ".VN")):
-        etc_dis_container.markdown(
+        etc_dis_container.caption(
             f"see {symbol.upper()} on [TradingView]({tv_url(symbol)})"
         )
     if end_ts.date() != datetime.today().date():
@@ -703,6 +770,13 @@ def main() -> None:
             icon=":material/date_range:",
             color="yellow",
         )
+    # TODO: show ATR/price as %
+
+    # add volume + liquidity
+    # with tab_bidask:
+    # add current bid-ask
+    # add 20-d average dollar traded
+    # add 20-d average shares traded
 
     plotly_fname = f"{symbol}-{interval}-{range_str}-{str(end).replace('-','')}"
     plotly_fname += f"-acc_{target_acc}" if select_acc else ""
