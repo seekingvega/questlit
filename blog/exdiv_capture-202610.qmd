@@ -1,0 +1,570 @@
+---
+title: "ORC.B.VN & the Ex-Dividend Cliff"
+abstract: 220 ex-dividend events across three markets, and a live due-bill trade
+image: https://i.ibb.co/PzTHhbMt/fig-gradient.png
+date: 10/1/2026
+date-format: full
+author: im@johnho.ca
+categories:
+    - research
+    - dividend
+    - TSX
+    - HKEX
+format:
+    html:
+        mermaid:
+            theme: forest
+            securityLevel: loose
+        toc: true
+        toc-depth: 4
+        toc-expand: 3
+        toc-title: Contents
+        toc-location: left
+        link-external-icon: true
+        link-external-newwindow: true
+draft: false
+execute:
+  echo: false
+code-annotations: hover
+lightbox: true
+---
+
+# Setup
+
+In August I ran a screen that hunts for **special dividends that are large next to the
+stock's daily range**, bought the one name it found, held it through the ex-date, and
+booked a win. The trade looked like this:
+
+* Bot 400 shares of ORC.B.VN @ 2.69 on 2026-08-26 — net −$1,076
+* Sold 400 @ 2.62 on 2026-08-31, the ex-date — net +$1,048
+* Dividend credited 2026-09-15 — **+$197.08**
+* Net **+$169.08**, all inside the TFSA
+
+The shares gave up $0.07 while the dividend paid $0.50. That gap is what the screen was
+built to find, and I wrote it up as the motivating example.
+
+Two things in those numbers that I only noticed when I went back to the account. The
+dividend landed at **$197.08 against a nominal 400 × 0.50 = $200** — a 1.46% haircut, in a
+*registered* account, that I have not accounted for anywhere. And the sale on the ex-date
+was a sale at the already-gapped price, which is the thing this whole post turns on.
+
+Then Orca declared another one — **C$1.50 on a C$2.38 stock**, 63% of the share price —
+and because a distribution that big trips an exchange rule, the ex-date got pushed to
+*after* the payment date. Which raised the question this post is about:
+
+> if the ex-date is just deferred, and the dividend isn't pro-rated during the gap,
+> doesn't the stock still fall off the cliff on the real ex-date? Isn't the whole
+> thing pointless?
+
+Short answer: **yes**. I measured 220 ex-dividend events across Canada, Hong Kong and the
+United States, and at the sizes this screen targets the price gives back essentially the
+whole distribution. The August trade was not the edge I thought it was.
+
+I am also currently long the thing I am arguing against, which I will get to.
+
+::: {.callout-note}
+## what a due bill is
+When a distribution is worth more than roughly 25% of the share price, the exchange does
+**not** let the stock trade ex on the record date. It defers the ex-date to the first
+trading day *after the payment date* and attaches a "due bill" to every trade in between.
+Through that window the shares keep trading cum-distribution and the entitlement moves
+with them — a seller sells the dividend along with the stock.
+:::
+
+# Three markets, three date orderings
+
+The first thing to get straight is that "the ex-date" means different things in different
+places, and the orderings are genuinely different — not variations on a theme.
+
+```{mermaid}
+%%| label: fig-orderings
+%%| fig-cap: "Where the ex-date falls relative to the record and payment dates"
+flowchart LR
+    subgraph N["Canada / US — ordinary dividend, T+1"]
+        direction LR
+        N1[last cum day] --> N2["ex-date = record date"] --> N3[payment]
+    end
+    subgraph D["Canada / US — due bill, 25%+ of price"]
+        direction LR
+        D1[record date] --> D2[due bills attached] --> D3[payment] --> D4["ex-date"]
+    end
+    subgraph H["Hong Kong — T+2, no due bills at any size"]
+        direction LR
+        H1[last cum day] --> H2["ex-date"] --> H3[record date] --> H4[payment]
+    end
+```
+
+**In the US the 25% rule is mandatory.** FINRA Rule 11140(b)(2) says that for a
+distribution "25 percent or greater of the value of the subject security, the ex-dividend
+date shall be the first business day following the payable date."[^note-finra] Nasdaq
+issuers cite it by number.
+
+**In Canada it is discretionary, at the same line.** The TSX Venture notice says due bills
+are used "generally… when the value of the distribution is expected to be equal to or
+greater than 25% of the market value of the listed securities", and an issuer must notify
+the Exchange whenever a distribution is expected to exceed **10%**.[^note-tsxv] The
+exchange decides, not the issuer.
+
+**In Hong Kong there is no due-bill mechanism at all, at any size.** HKEX handles a large
+distribution on the reference-price side instead: it restates the previous close, so the
+±15% pre-opening band recentres on the adjusted price and the stock simply gaps. I found
+events where the stock opened 77% below the unadjusted previous close with no deferral,
+no halt and no special handling. HK's ex-date also falls *before* the record date, because
+settlement is T+2 and the ex-date is set one business day before the last registration
+date.
+
+::: {.callout-important}
+## the entitlement travels with the share
+During a due-bill period you cannot sell the stock and keep the dividend. The TSXV notice
+is explicit that "the seller… therefore sells the right to the dividend to the purchaser."
+This is the part that makes the deferral feel like a trap, and it is also why the deferral
+changes nothing: in a *normal* ex-date trade you sell on the ex-date at the already-gapped
+price. Either way you eat the gap.
+:::
+
+# The screen lied to me about the date
+
+Before the measurement, a data defect worth its own section, because it nearly cost me the
+entire distribution.
+
+My screen reads TradingView's ex-dividend calendar. When a due bill is in force, **the
+`ex_date` field holds the record date** and the real ex-date is not reported at all. For
+ORC.B the column said `2026-10-05`. The actual ex-distribution date is `2026-10-20` — the
+day after payment, and fifteen days later.
+
+Acting on the column — "buy by the 2nd, sell on the ex-date" — would have sold the
+entitlement away on the 5th for nothing.
+
+It gets worse. The vendor **corrects the date within the hour**, and the correction is what
+makes the row disappear:
+
+| When (EST) | What the default screen showed |
+|---|---|
+| 2026-09-26, 2026-09-28 | no ORC.B — declared on the 28th, not yet in the calendar |
+| 2026-09-30 ~09:00 | `TSXV:ORC.B`, `ex_date` **2026-10-05**, div/atr 14.27 |
+| 2026-09-30 ~10:40 | **gone** |
+| same run, `--days-ahead 30` | back, with `ex_date` **2026-10-20** |
+
+: The visible window at default settings was about one day {#tbl-window .striped .hover}
+
+Thirty September plus fourteen days is the 14th of October, so once the date moved to the
+20th the row fell outside the default window. **The row vanished precisely because the
+opportunity got longer.**
+
+There is a free fix. Across all 31 due-bill cases I checked on two continents, without
+exception:
+
+```python
+# a due bill is the only mechanism that inverts these two dates
+is_due_bill = payment_date < ex_date      # <1>
+```
+
+1. Every confirmed due-bill case shows it — Frontera 06-23/06-24, Lycos 11-28/12-01, Taiga
+   06-23/06-24, Orca three times — and Orca's August C$0.50, which was under the threshold,
+   correctly does not.
+
+# What the price actually does
+
+## The ratio
+
+The whole question reduces to one number:
+
+$$\text{drop-off ratio} = \frac{P_{\text{last cum close}} - P_{\text{ex}}}{D}$$
+
+How many dollars of share price you give up for every dollar of cash you receive. **1.0
+means the price took back exactly the dividend and the trade is a wash before costs.**
+Below 1.0 you kept the difference; above 1.0 you lost more than you were paid.
+
+Two details matter. For a due-bill case the "last cum close" is the close on the
+**payment** date, not the day before the record date. And measuring at the ex-date *open*
+is not the same as at the *close* — the open is the mechanical gap, the close mixes in a
+full session of trading.
+
+## What the literature says
+
+The textbook numbers look encouraging and are **not applicable**. Graham, Michaely and
+Roberts measured a median ratio of 0.75 in the decimal era[^note-gmr] — but their sample,
+like every other in this literature, excludes dividend yields above 10% and excludes
+liquidating distributions by construction. A 63%-of-price distribution was never in any of
+these samples.
+
+The mechanisms behind sub-1.0 ratios are also exactly the ones that vanish at size. Frank
+and Jagannathan found a ratio of about **0.50 in Hong Kong** — a market with no dividend
+tax and no capital gains tax — and attributed it to bid-ask bounce, not tax: the cum-day
+trades at the bid, the ex-day at the ask.[^note-fj] Both tick rounding and bounce are
+rounding errors against a dollar-fifty distribution.
+
+Kadapakkam's natural experiment is the one that should worry anyone hunting this edge:
+Hong Kong ex-day abnormal returns above 1% collapsed to an insignificant 0.17% once
+electronic settlement removed a friction.[^note-kadapakkam] When the friction went, so did
+the return.
+
+## What I measured
+
+220 events. Canada and the US priced through Questrade; Hong Kong from HKEX's own Daily
+Quotations sheets and from Eastmoney daily bars.
+
+![Each dot is one distribution. The black line is the median by size band.](https://i.ibb.co/PzTHhbMt/fig-gradient.png){#fig-gradient .lightbox .preview-image}
+
+The pattern is monotone and it is the headline of this post:
+
+| distribution as % of price | n | ratio at open | median | s.e. | at close |
+|---|---|---|---|---|---|
+| ≥ 5% | 172 | 0.766 | 0.861 | .026 | 0.916 |
+| ≥ 10% | 78 | 0.864 | 0.935 | .035 | 0.966 |
+| ≥ 15% | 42 | 0.909 | 0.959 | .025 | 0.964 |
+| ≥ 20% | 33 | 0.952 | 0.967 | .016 | 0.982 |
+| **≥ 25%** | **28** | **0.974** | **0.986** | **.013** | 0.970 |
+
+: The bigger the distribution, the more completely the price takes it back {#tbl-cuts .striped .hover}
+
+**At 25%+ of share price — the population that triggers due bills, and the population my
+screen is built to find — the ratio is 0.974 with a standard error of 0.013.** That is not
+distinguishable from 1.0. Eleven of the 28 are at or above it.
+
+The apparent edge lives entirely at the small end, where it is an artifact. HK tick sizes
+run 0.001 / 0.005 / 0.010 by price band; for a 3-cent dividend on a 26-cent stock, one tick
+is a third of the distribution. Several sub-5% events read exactly 0.000 because the stock
+opened unchanged — one tick exceeded the whole dividend.
+
+## The same measurement, three market structures
+
+![Dots are the ex-date open, diamonds the close. Bars are 95% confidence intervals.](https://i.ibb.co/6cxF53h6/fig-venues.png){#fig-venues .lightbox}
+
+| market | n | at open | 95% CI | at close |
+|---|---|---|---|---|
+| Canada (TSX/TSXV) | 10 | 0.871 | 0.750 – 0.992 | 0.973 |
+| Hong Kong (HKEX) | 19 | 0.865 | 0.788 – 0.942 | 0.942 |
+| **United States** | 13 | **1.003** | 0.971 – 1.035 | 0.987 |
+
+: Distributions of 15%+ of share price {#tbl-venues .striped .hover}
+
+The US opens at the fully-adjusted price and stays there. Canada and Hong Kong open about
+13% of the distribution short — and then drift down to it through the session.
+
+The textbook explanation for Canada is Jakob and Ma: the NYSE repriced resting limit orders
+on the ex-day under its Rule 118 and the TSX does not, so Canadian books open stale.[^note-jakobma]
+**That explanation cannot hold for Hong Kong**, because HKEX has no good-till-cancelled
+orders at all — every carry-forward in its rulebook is explicitly "of the same trading
+day", and the book is deleted nightly.[^note-sehk] Yet Hong Kong shows the same shape. So
+whatever produces it is not stale orders; bid-ask bounce is the surviving candidate, and
+nobody has corrected for it in their data or mine.
+
+::: {.callout-tip}
+## takeaway
+Selling at the ex-date **open** rather than the close is the right side of this trade in
+both Canada and Hong Kong, and worth nothing in the US. But the retention shrinks as the
+distribution grows, and at the sizes worth trading it is gone.
+:::
+
+# Methodology, and what I do not trust
+
+::: {.callout-warning}
+## the bounce is uncorrected
+Measuring from a cum-day *close* to an ex-day *open* crosses the spread in the favourable
+direction. If the cum close prints on the bid and the ex open on the ask, a sub-1.0 ratio
+appears with no economics behind it. Graham/Michaely/Roberts re-measured on quote midpoints
+and their 0.89 became 0.94 — half the apparent edge was the measurement. I have not made
+that correction. **Read every number below 1.0 in this post as an upper bound on the real
+effect.**
+:::
+
+Other limits, stated plainly:
+
+* **The size gradient is consistent with the whole thing being an artifact.** A roughly
+  fixed cost in dollars (one tick, half a spread) divided by a growing dividend produces
+  exactly the curve in @fig-gradient. I cannot separate that from a real effect that
+  happens to shrink.
+* **Sample sizes at the large end are small.** 28 events at ≥25%, spread across three
+  countries and about twenty issuers. Three of the Canadian cases are the same company.
+* **Four regular quarterly dividends, measured as a null control**, came out at a mean of
+  −0.18 with a standard deviation of 0.76. Pure noise, which is what a control should look
+  like — and a reminder that below a few percent of price this measurement means nothing.
+* **Hong Kong's history was capped by data access.** HKEX's Daily Quotations archive is
+  about 40 days deep; Eastmoney IP-blocked me partway through a backfill; Yahoo was rate
+  limited throughout. The HK sample is what a partial cache could reach.
+* **No backtest.** Nothing here is measured against realised returns on a traded strategy.
+  These are event measurements.
+
+# Tax: the part that decides it
+
+Here the two markets could not be more different, and it changes which leg of the trade you
+should even want.
+
+**Hong Kong has no dividend tax and no capital gains tax.** Stamp duty is 0.1% per side.
+There is nothing to optimise; the gross result is the net result.
+
+**Canada is a different problem, and for ORC.B specifically a strange one.** Orca is
+incorporated in the British Virgin Islands. That means the gross-up and dividend tax credit
+machinery — which is textually limited to corporations resident in Canada — **cannot apply
+at all**. The distribution is either a return of capital that reduces your adjusted cost
+base, or a fully taxable foreign dividend. Orca disclosed the paid-up capital of the Class B
+shares and conspicuously dropped the word "dividend" from the September release, which hints
+at return-of-capital treatment without stating it.
+
+The arithmetic for a taxable account at a top Ontario rate, on a 1.50 distribution:
+
+| characterisation | income tax | value of the capital loss | net |
+|---|---|---|---|
+| return of capital | — | — | **$0.00** |
+| foreign dividend, loss usable | −0.803 | +0.401 | **−$0.402** |
+| foreign dividend, loss unusable | −0.803 | — | **−$0.803** |
+
+: Per share, on a pre-tax wash {#tbl-tax .striped .hover}
+
+A pre-tax wash becomes a **17% loss**, or **34%** if you have no capital gains to absorb
+the loss. The asymmetry is structural: the income inclusion is 100% while the offsetting
+capital loss is only 50%. No province fixes it, and the ex-day gap would have to undershoot
+the dividend by 23% of the entry price just to break even.
+
+::: {.callout-important}
+## in a taxable account, sell before the ex-date
+Holding through the ex-date to capture the ~10% open retention is worth about +$0.14 a
+share gross. The tax on the distribution costs −$0.80 and the capital loss returns +$0.36.
+**Net −$0.30 a share — you are better off selling at the last cum close and taking a clean
+capital gain.** In a TFSA or RRSP the tax term is zero and holding through is correct.
+:::
+
+That also inverts a familiar instinct. In a registered account you are effectively
+**selling liquidity to taxable holders** who are forced out before the ex-date, and getting
+paid a slice of the distribution for it.
+
+# Risk: a stop does not work here
+
+My standing rule on this journal is a stop on every position and less than 0.5% of bankroll
+at risk. **This trade breaks that rule**, and it is worth saying so rather than quietly
+making an exception.
+
+Three reasons a price stop is close to useless:
+
+1. **The risk is a gap, not a drift.** What kills this trade is the distribution not
+   happening — a vote failing, a deal not closing. Of 25 Hong Kong events I pulled filings
+   for, 14 were conditional on something, and **three traded ex while payment was still
+   genuinely open**. When a condition fails the stock does not slide, it returns to its
+   pre-announcement price in one session, and a stop becomes a market order into that gap.
+2. **The book is too thin for a stop to fill where you set it.** More on this below.
+3. **ATR is the wrong yardstick after an announcement.** ORC.B's 13-day ATR was 0.16 before
+   2026-09-28; the realised two-day move was 0.61. A 2-ATR stop sits inside the noise of the
+   regime you just entered.
+
+What to use instead:
+
+**Size against the round trip, not the stop.** Your real risk per share is `entry − the
+pre-announcement close`, and nothing reduces it. This has the right property built in: it
+grows as you chase. On announcement day it was zero; buying at 2.91 it is $0.67, 23% of
+the position.
+
+**Use a time stop.** The thesis is that the market reprices toward the distribution before
+the ex-date. If that has not happened with a few sessions to go, the thesis is wrong and
+you are just long an illiquid microcap.
+
+## Liquidity is the binding constraint
+
+ORC.B's median turnover is roughly **$9–15k CAD a day**; one recent session traded 100
+shares. Here is the quote as I write, with my own 400 shares in the market:
+
+```text
+ORC.B.VN   bid 2.65 × 4 lots    ask 2.90 × 8 lots    last 2.90
+```
+
+**The spread is 25 cents — 8.6% of price — and the entire displayed bid is 400 shares,
+which is exactly my position.** Getting out at market today costs about $100. Against an
+expected retention of ~$16 (below). That is the trade, in two numbers.
+
+# Strategy: there are two trades here, not one
+
+Separating them is the useful thing this research did.
+
+**Leg 1 — the announcement run-up.** Buy when the distribution is declared, sell into the
+last cum session, never touch the dividend. This is an event-driven momentum trade into a
+known catalyst date; the dividend's job is to create the catalyst and set the deadline.
+
+**Leg 2 — the ex-open capture.** Hold through and sell at the ex-date open, keeping
+whatever the price fails to take back.
+
+Leg 2 is now well measured and it is thin: 0.974 at the sizes that matter, so about 2.6%
+of the distribution, and only in a registered account.
+
+**Leg 1 is where the money is supposed to be, and it behaves backwards from what you would
+guess.** For 13 events where I could pin the announcement date to a primary filing, measured
+from the announcement close to the last cum close:
+
+![Each point is one distribution. The star is my own entry, plotted the same way.](https://i.ibb.co/CsWV9YMs/fig-runup.png){#fig-runup .lightbox}
+
+| distribution as % of price | n | run-up (% of price) | run-up ÷ distribution |
+|---|---|---|---|
+| 15 – 30% | 5 | 8.0% | **0.33** |
+| 30 – 60% | 6 | 8.6% | **0.16** |
+| 60 – 200% | 2 | 2.8% | **0.04** |
+
+: The bigger the payout, the less of it arrives as a run-up {#tbl-runup .striped .hover}
+
+The correlation between size and run-up-per-dollar-of-dividend is **−0.55**. Median across
+all 13 events: 6.9% of price, or **0.20 of the distribution**.
+
+That inversion is the strongest evidence for the re-rating story. The largest distributions
+are liquidations and wind-ups, where the *asset sale* was announced months before the
+cheque — TC Transcontinental, Lycos, Frontera. By the time the dividend is declared there
+is nothing left to re-rate, and TC Transcontinental duly ran **0.7%** from declaration to
+cum close. The surprise lives in the mid-size events: Orca's August C$0.50, at 16% of price,
+ran up 0.68 of the distribution.
+
+::: {.callout-note}
+## a special dividend does not create value
+The cash was already inside the company and already in the share price. Declaring a dividend
+moves it from the company's bank account to yours; it does not add anything. So the run-up
+is never "the dividend being priced in" — it is the market **re-rating the business that is
+left**, because committing to return cash closes part of a holding-company discount. Orca's
+pre-announcement price of 2.24 implied a 0.74 stub after a 1.50 payout; at 2.91 the market
+is paying 1.41 for that same stub.
+:::
+
+The screen also cannot help with leg 1, because TradingView returns a null declaration date
+on every name. It sees an ex-dividend calendar, not an announcement feed. By the time
+ORC.B surfaced in my 09:00 run on 2026-09-30, it had already gone 2.24 → 2.85.
+
+## The Hong Kong variant
+
+Hong Kong routinely produces *ordinary interim* dividends worth 18–21% of share price,
+because it is a semi-annual market. Those are board-declared, need no shareholder vote and
+carry **zero conditions** — unlike specials, a fifth of which traded ex while payment was
+still contingent.
+
+The ratio does not distinguish them (Ordinary 0.942, Special 0.930, n=17 — no signal). But
+the *risk* does, and on a liquid HK large-cap the spread is a fraction of ORC.B's. That is
+the better version of this trade, and I do not yet have a broker for it.
+
+## The live one
+
+![Orca's two distributions: the August run-up and reversal, then the September re-rating](https://i.ibb.co/m5pgj6nj/fig-orcb.png){#fig-orcb .lightbox}
+
+* **Bot 400 shares of ORC.B.VN @ 2.91 on 2026-10-01, in the TFSA** — $1,164
+* Distribution C$1.50 per share, ex-distribution date **2026-10-20**
+* Implied stub at my entry: 1.41
+
+I bought the open the morning after the stock ran 2.24 → 2.86 on 17× normal volume. The
+prior session's VWAP was 2.621; I paid 2.91. By my own framework that is $0.67 a share of
+unhedgeable risk — 23% of the position — against an expected ex-open retention of
+0.026 × 1.50 × 400 ≈ **$16**.
+
+Worse, @tbl-runup says this entry is expensive even by the standards of the run-up trade.
+I paid 0.67 of a 1.50 distribution to get in — **0.45 of the payout** — where the median
+for an event this size is **0.16**. The star in @fig-runup is my own fill, and it sits
+roughly three times above the trend for its size band.
+
+The account is right: a TFSA removes the tax term that would make this −17% in a margin
+account, and it is why I would hold to the ex-open rather than sell cum.
+
+**The call, stated before the fact so it can be scored:** on 2026-10-20 I expect ORC.B to
+open near 1.41 and the ratio to land between 0.90 and 1.05. I expect to be out within the
+first few minutes, and I expect the spread to cost more than the edge.
+
+::: {.callout-important}
+## bottom line
+The due bill is a settlement device, not a value transfer. It defers the cliff; it does not
+remove it. At 25%+ of share price the price takes back 97% of the distribution, the residual
+is probably a spread artifact, and on a Venture microcap the spread is six times the edge.
+The screen is still useful — for *finding* large corporate actions early. It is not a
+dividend-capture tool, and the August trade I wrote up was the run-up, not the drop-off.
+:::
+
+# Open questions
+
+1. **The run-up leg rests on 13 hand-verified announcement dates.** Scaling it needs a
+   filings feed, because the obvious shortcut does not work: I tried detecting the
+   announcement from the biggest pre-ex volume spike and it got one of Orca's three events
+   right. The windows also vary from 7 to 19 sessions and I have not normalised for that.
+2. **Nobody has corrected the ratio for bid-ask bounce** — not in the literature, not here.
+   Re-measuring on quote midpoints would tell us how much of the Canadian and HK retention
+   is real.
+3. **There is no published work on due-bill-period pricing.** Google Scholar returns five
+   hits, four of which are exam-prep books. Does a stock trade at a discount to its
+   cum-distribution value while a due bill is attached? Nobody has looked.
+4. **No post-2010 study of Hong Kong ex-day pricing exists**, so whether Frank and
+   Jagannathan's 0.50 survived is an open empirical question. My data says no — 0.865 at
+   the open on large distributions — but that is a different population.
+
+# Data sources
+
+The useful part for anyone repeating this.
+
+**HKEX Daily Quotations** is the best-kept secret here. The official sheet carries two
+things no vendor does:
+
+```bash
+curl -s "https://www.hkex.com.hk/eng/stat/smstat/dayquot/d260929e.htm"   # <1>
+```
+
+1. The SALES RECORDS block holds the full tape, whose **first print is the pre-opening
+   auction** — the official open, which the QUOTATIONS block does not carry. And on an
+   ex-date HKEX **restates `PRV. CLO.` as (previous close − distribution)**, so the
+   distribution and the ex-date are both recoverable from the sheet itself, with no vendor
+   involved. The archive is only ~40 days deep.
+
+That restatement is the trick worth stealing:
+
+```python
+hkex_adj = close(previous_session) - prv_clo(ex_session)   # <1>
+```
+
+1. Validated against two Brilliance China events to the cent, and against independently
+   sourced issuer filings.
+
+**What did not work**, so you do not spend the afternoon I did: Eastmoney
+(`push2his.eastmoney.com`) serves full unadjusted HK history and **IP-blocks you** after a
+few dozen requests — about half its mirrors refuse connections at any moment, and which
+half changes. Yahoo's chart API returned HTTP 429 for an entire session. Stooq sits behind
+a JavaScript proof-of-work. AAStocks is JS-rendered. investing.com and WSJ block
+non-browser clients.
+
+**HKEXnews** filings are the authority on dates and conditionality. Form **EF001** carries
+the ex-date, book-close, record and payment dates. Two traps: the search is by category,
+not title — a special dividend announced inside an M&A release still files an EF001 but
+does not look like one — and **the ex-date can be revised by a later filing**. Swire
+Pacific's 2023 special moved from 1 September to 4 September because a typhoon closed the
+market.
+
+For Canada, the **Montréal Exchange circulars** are machine-parseable and authoritative: a
+due-bill case says the ex-date "will be deferred through the use of Due Bills", a normal
+one just names the record date.
+
+# Resources
+
+[^note-finra]: [FINRA Rule 11140](https://www.finra.org/rules-guidance/rulebooks/finra-rules/11140),
+    "Transactions in Securities 'Ex-Dividend,' 'Ex-Rights' or 'Ex-Warrants'". Note this is a
+    mandate — "shall be" — unlike the Canadian rule.
+
+[^note-tsxv]: TSX / TSX Venture, *Due Bills – Guidance in Respect of Dividends/Distributions
+    and Other Material Corporate Events*, 10 December 2012 — [tsx.com/en/resource/253](https://www.tsx.com/en/resource/253).
+    The fullest statement of the Canadian regime anywhere.
+
+[^note-gmr]: Graham, Michaely & Roberts (2003), "Do Price Discreteness and Transactions Costs
+    Affect Stock Returns?", *Journal of Finance* 58(6) —
+    [full text (Duke)](https://people.duke.edu/~jgraham/website/ExDay_JF_Dec2003.PDF).
+    Median premium 0.8929 → 0.8333 → 0.7500 across the 1/8, 1/16 and decimal eras.
+
+[^note-fj]: Frank & Jagannathan (1998), "Why do stock prices drop by less than the value of
+    the dividend? Evidence from a country without taxes", *JFE* 47. Working-paper version:
+    [Minneapolis Fed Staff Report 229](https://www.minneapolisfed.org/research/staff-reports/why-do-stock-prices-drop-by-less-than-the-value-of-the-dividend-evidence-from-a-country-without-taxes).
+    Average dividend HK$0.12 against an average drop of HK$0.06.
+
+[^note-kadapakkam]: Kadapakkam (2000), "Reduction of Constraints on Arbitrage Trading and
+    Market Efficiency: An Examination of Ex-Day Returns in Hong Kong after Introduction of
+    Electronic Settlement", *Journal of Finance* 55(6) —
+    [listing](https://ideas.repec.org/a/bla/jfinan/v55y2000i6p2841-2861.html).
+
+[^note-jakobma]: Jakob & Ma (2005), "Limit Order Adjustment Mechanisms and Ex-Dividend Day
+    Stock Price Behavior", *Financial Management* 34(3) 89–101. The TSX does not adjust
+    resting limit orders on the ex-day; the NYSE did, under its Rule 118. (Publisher link
+    omitted — it blocks non-browser clients.)
+
+[^note-sehk]: SEHK *Rules of the Exchange*, Chapter 5 — [Chap_5_eng.pdf](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Rules-and-Forms-and-Fees/Rules/SEHK/Securities/Rules/Chap_5_eng.pdf).
+    Rules 501I, 501L(4) and 501M(2)–(4): every unmatched order is "cancelled and deleted from
+    the System automatically at the end of that trading day".
+
+*Orca's September release, with the full due-bill timetable, is
+[here](https://orcaenergygroup.com/wp-content/uploads/2026/09/News-Release-Q3-2026-Special-Cash-Distribution-Final.pdf);
+the February C$2.00 special is [here](https://orcaenergygroup.com/wp-content/uploads/2026/02/Feb-2026-Press-Release-Special-Dividend-Orca-Energy.pdf).*
+
+**None of this is investment advice.** I hold the position described above and I am arguing
+that it is a marginal trade; both of those things are true at once.
