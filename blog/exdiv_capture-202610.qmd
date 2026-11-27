@@ -60,7 +60,10 @@ Short answer: **yes**. I measured 220 ex-dividend events across Canada, Hong Kon
 United States, and at the sizes this screen targets the price gives back essentially the
 whole distribution. The August trade was not the edge I thought it was.
 
-I am also currently long the thing I am arguing against, which I will get to.
+I wrote the first version of this in early October, while the C$1.50 was still ahead of us,
+and committed to a prediction for the ex-date before it happened. That date has since
+passed. The last section is no longer a forecast — it is a scored call and a closed trade,
+and it is the most useful part of the post.
 
 ::: {.callout-note}
 ## what a due bill is
@@ -361,15 +364,20 @@ you are just long an illiquid microcap.
 ## Liquidity is the binding constraint
 
 ORC.B's median turnover is roughly **$9–15k CAD a day**; one recent session traded 100
-shares. Here is the quote as I write, with my own 400 shares in the market:
+shares. Here is the quote on 2026-10-01, the afternoon I bought, with my own 400 shares in
+the market:
 
 ```text
 ORC.B.VN   bid 2.65 × 4 lots    ask 2.90 × 8 lots    last 2.90
 ```
 
-**The spread is 25 cents — 8.6% of price — and the entire displayed bid is 400 shares,
-which is exactly my position.** Getting out at market today costs about $100. Against an
-expected retention of ~$16 (below). That is the trade, in two numbers.
+**The spread was 25 cents — 8.6% of price — and the entire displayed bid was 400 shares,
+which was exactly my position.** Getting out at market that day would have cost about $100,
+against an expected ex-day retention of ~$16. That is the trade, in two numbers.
+
+In the event I got out six sessions later for a 1-cent average gain on the shares, which
+says more about luck than about the book: the stock happened to hold 2.92 through the
+due-bill window. The spread never improved.
 
 # Strategy: there are two trades here, not one
 
@@ -434,38 +442,82 @@ The ratio does not distinguish them (Ordinary 0.942, Special 0.930, n=17 — no 
 the *risk* does, and on a liquid HK large-cap the spread is a fraction of ORC.B's. That is
 the better version of this trade, and I do not yet have a broker for it.
 
-## The live one
+## The live one, and how it went
 
-![Orca's two distributions: the August run-up and reversal, then the September re-rating](https://i.ibb.co/m5pgj6nj/fig-orcb.png){#fig-orcb .lightbox}
+![Bought into the run-up, sold inside the due-bill window, and watched the cliff arrive on schedule](https://i.ibb.co/gbCFY71w/fig-orcb.png){#fig-orcb .lightbox}
 
-* **Bot 400 shares of ORC.B.VN @ 2.91 on 2026-10-01, in the TFSA** — $1,164
-* Distribution C$1.50 per share, ex-distribution date **2026-10-20**
-* Implied stub at my entry: 1.41
+* **Bot 400 shares of ORC.B.VN @ 2.91 on 2026-10-01, in the TFSA** — −$1,164
+* **Sold 100 @ 2.97 and 300 @ 2.92 on 2026-10-07** — +$1,173
+* **Net +$9**, and no dividend
 
 I bought the open the morning after the stock ran 2.24 → 2.86 on 17× normal volume. The
-prior session's VWAP was 2.621; I paid 2.91. By my own framework that is $0.67 a share of
+prior session's VWAP was 2.621; I paid 2.91. By my own framework that was $0.67 a share of
 unhedgeable risk — 23% of the position — against an expected ex-open retention of
-0.026 × 1.50 × 400 ≈ **$16**.
+0.026 × 1.50 × 400 ≈ **$16**. @tbl-runup says the entry was expensive even by the standards
+of the run-up trade: I paid **0.45 of the payout** to get in, where the median for an event
+this size is 0.16. The star in @fig-runup is that fill, about three times above trend.
 
-Worse, @tbl-runup says this entry is expensive even by the standards of the run-up trade.
-I paid 0.67 of a 1.50 distribution to get in — **0.45 of the payout** — where the median
-for an event this size is **0.16**. The star in @fig-runup is my own fill, and it sits
-roughly three times above the trend for its size band.
+Selling on 2026-10-07 was selling *inside* the due-bill window, so the entitlement went
+with the shares and I collected no dividend. That is leg 1 of the strategy, executed — and
+it is the leg the research says is the only one with real money in it.
 
-The account is right: a TFSA removes the tax term that would make this −17% in a margin
-account, and it is why I would hold to the ex-open rather than sell cum.
+### The call, and the score
 
-**The call, stated before the fact so it can be scored:** on 2026-10-20 I expect ORC.B to
-open near 1.41 and the ratio to land between 0.90 and 1.05. I expect to be out within the
-first few minutes, and I expect the spread to cost more than the edge.
+I committed to this before the ex-date, in the first draft of this post:
+
+> on 2026-10-20 I expect ORC.B to open near 1.41 and the ratio to land between 0.90 and 1.05
+
+| | predicted | actual |
+|---|---|---|
+| ex-date open | 1.41 | **1.47** |
+| `ratio_open` | 0.90 – 1.05 | **0.907** |
+
+: Scored out of sample — this event is not in the 220 {#tbl-call .striped .hover}
+
+Last cum close 2.83 → ex-open 1.47 → ex-close 1.50. The cliff arrived to the day and to
+within six cents. Note this event is **not** in @tbl-cuts: the sample was frozen on
+2026-10-02, which makes this a genuine out-of-sample test rather than a curve fit.
+
+### The part I got wrong, which matters more
+
+I predicted the gap. I did not predict what came after it:
+
+| date | close | cumulative ratio |
+|---|---|---|
+| 2026-10-20 (ex-date) | 1.50 | 0.887 |
+| 2026-10-23 | 1.20 | 1.087 |
+| 2026-11-26 | **0.395** | **1.623** |
+
+: The stub kept falling long after the distribution was paid {#tbl-stub .striped .hover}
+
+**The stub lost 73% of its value in five weeks.** By late November the price had taken back
+1.62 times the distribution. That is the August pattern repeating exactly — the C$0.50 read
+0.38 at the open, 0.88 at the close and 1.50 by T+3 — so it is now two observations on the
+same name, not an anecdote.
+
+Three ways the trade could have gone, on the same 400 shares:
+
+| | proceeds + dividend | net |
+|---|---|---|
+| **Sold cum on 10-07 (what I did)** | $1,173 + $0 | **+$9** |
+| Held to the ex-open, sold 1.47 | $588 + ~$591 | ~+$15 |
+| Held to 2026-11-26 | $158 + ~$591 | **−$415** |
+
+: Dividend figures net of the same 1.46% haircut the August payment took {#tbl-counterfactual .striped .hover}
+
+The middle row is what the research recommended and it was worth about six dollars more
+than what I did. The bottom row is what "it's in a TFSA so I may as well collect the
+distribution" would have cost.
 
 ::: {.callout-important}
 ## bottom line
 The due bill is a settlement device, not a value transfer. It defers the cliff; it does not
-remove it. At 25%+ of share price the price takes back 97% of the distribution, the residual
-is probably a spread artifact, and on a Venture microcap the spread is six times the edge.
+remove it, and on 2026-10-20 it arrived within six cents of where 220 prior events said it
+would. At 25%+ of share price the price takes back 97% of the distribution, the residual is
+probably a spread artifact, and on a Venture microcap the spread is six times the edge.
 The screen is still useful — for *finding* large corporate actions early. It is not a
-dividend-capture tool, and the August trade I wrote up was the run-up, not the drop-off.
+dividend-capture tool. Both Orca trades made money, and in both cases the money came from
+the run-up, not the dividend.
 :::
 
 # Open questions
@@ -477,10 +529,16 @@ dividend-capture tool, and the August trade I wrote up was the run-up, not the d
 2. **Nobody has corrected the ratio for bid-ask bounce** — not in the literature, not here.
    Re-measuring on quote midpoints would tell us how much of the Canadian and HK retention
    is real.
-3. **There is no published work on due-bill-period pricing.** Google Scholar returns five
+3. **How far past the ex-date does the adjustment run?** @tbl-stub is the finding I did not
+   go looking for: ORC.B's ratio was 0.91 at the open, 1.09 by T+3 and 1.62 after five
+   weeks. The August event did the same thing on a smaller scale. Every measurement in this
+   post stops at the ex-close, which may be measuring a third of what happens — and if the
+   drift is systematic rather than two instances of one dying microcap, the ex-open
+   retention is not an edge at all, just the first instalment of a longer slide.
+4. **There is no published work on due-bill-period pricing.** Google Scholar returns five
    hits, four of which are exam-prep books. Does a stock trade at a discount to its
    cum-distribution value while a due bill is attached? Nobody has looked.
-4. **No post-2010 study of Hong Kong ex-day pricing exists**, so whether Frank and
+5. **No post-2010 study of Hong Kong ex-day pricing exists**, so whether Frank and
    Jagannathan's 0.50 survived is an open empirical question. My data says no — 0.865 at
    the open on large distributions — but that is a different population.
 
@@ -566,5 +624,5 @@ one just names the record date.
 [here](https://orcaenergygroup.com/wp-content/uploads/2026/09/News-Release-Q3-2026-Special-Cash-Distribution-Final.pdf);
 the February C$2.00 special is [here](https://orcaenergygroup.com/wp-content/uploads/2026/02/Feb-2026-Press-Release-Special-Dividend-Orca-Energy.pdf).*
 
-**None of this is investment advice.** I hold the position described above and I am arguing
-that it is a marginal trade; both of those things are true at once.
+**None of this is investment advice.** I took the trade described above while arguing it was
+marginal, and closed it for $9; both of those things are true at once.
