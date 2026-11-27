@@ -1,4 +1,15 @@
 symbols:
+  - shop.to
+  - cmvp.to
+  - dsg.to
+  - emp.a.to
+  - cp.to
+  - wcp.to
+  - ftg.to
+  - emax.to
+  - et.to
+  - rfa.to
+  - tiny.to
   - esp.to
   - fcr.un.to
   - ens.to
@@ -12,18 +23,14 @@ symbols:
   - mda.to
   - vnp.to
   - cls.to
-  - emax.to
   - dir.un.to
-  - ftg.to
   - grt.un.to
-  - wcp.to
   - crt.un.to
   - ala.to
   - kpt.to
   - atz.to
   - rus.to
   - pow.to
-  - cp.to
   - cnr.to
   - bep.un.to
   - rei.un.to
@@ -31,13 +38,9 @@ symbols:
   - tcs.to
   - dol.to
   - atd.to
-  - dsg.to
   - cgy.to
-  - csu.to
   - kbl.to
   - well.to
-  - vmet.to
-  - hbm.to
   - mfi.to
   - lnr.to
   - cpkr.to
@@ -46,13 +49,40 @@ symbols:
   - csh.un.to
   - adw.a.to
   - echi.to
+  - atrl.to
+  - cdz.to
+  - ppl.to
+  - bbd.a.to
+  - mal.to
 
 symbols_meta:
   - symbol: csh.un.to
-    caption: buy at 20.00 stop at 19.37
+    caption: buy order in JHO's margin
   - symbol: kbl.to
-    caption: VCP(?) buy around 43.21 with stop at slow EMA
-  - symbol: vmet.to
-    caption: buy at 16.09 stop at 14.95
-  - symbol: hbm.to
-    caption: buy at 33.04 stop at 29.57 (~1k)
+    caption: VCP(?) buy around 43.21 with stop at slow EMA (buy order in JHO's margin)
+  - symbol: emp.a.to
+    caption: lost 100 in Vero's margin
+  - symbol: bip.un.to
+    caption: buy order in Vero's margin
+  - symbol: vnp.to
+    caption: buy order in JHO's TFSA
+  - symbol: kpt.to
+    capiton: buy order in JHO's TFSA
+  - symbol: cpx.to
+    caption: buy order in  Vero's margin
+  - symbol: cgy.to
+    caption: wide market (50cents), buy at slow EMA? ~1k position
+  - symbol: mfi.to
+    caption: buy order in Vero's margin
+  - symbol: arg.to
+    capiton: buy order in JHO's margin
+  - symbol: cfw.to
+    caption: buy order in JHO's margin (small 1k pos)
+  - symbol: cdz.to
+    caption: good candidate for JHO's RRSP (10k pos)
+  - symbol: ppl.to
+    caption: buy order in Vero's margin
+  - symbol: bbd.a.to
+    caption: buy order in JHO's margin
+  - symbol: mal.to
+    caption: buy order in Vero's margin
