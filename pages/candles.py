@@ -36,7 +36,7 @@ from questlit.ui.ta_utils import (
 
 _INTERVALS = ["OneMinute", "FiveMinutes", "OneHour", "OneDay", "OneWeek"]
 _MKT_STRUCTURE_PERIOD_DICT = {
-    "OneDay": 40,  # about 2 months, out of 6
+    "OneDay": 40,  # about 8 weeks or 2 months, out of 9m
     "OneWeek": 32,  # about 8 months, out of 24
 }
 
@@ -432,10 +432,12 @@ def position_sizing(default_atr: float = 0.0):
             border=True,
         )
         target_n = (target - entry) / (entry - stop)
-        cols[1].caption("Risk-Reward", help="?")
+        cols[1].caption(
+            "Risk-Reward", help=f"target is {(target-entry)/atr:.1f} ATR away"
+        )
         cols[1].badge(
             f"{target_n:.2f}x",
-            color="green" if target_n > 2 else "blue" if target_n > 1 else "red",
+            color="blue" if target_n > 2 else "yellow" if target_n > 1 else "red",
         )
     else:
         st.warning(":point_up: Please fill in all required fields.")
@@ -585,7 +587,9 @@ def main() -> None:
     stock_info_container = st.sidebar.expander(
         "info", icon=":material/info:", expanded=True
     )
-    etc_dis_container, tab_bidask = stock_info_container.tabs(["etc", "bid-ask"])
+    etc_dis_container, tab_bidask = stock_info_container.tabs(
+        [":material/speed:", ":material/swap_vert: bid-ask"]
+    )
 
     # show monthly chart url if on daily chart
     if interval in ["OneDay"]:
@@ -600,7 +604,7 @@ def main() -> None:
         return
     else:
         annotation_config_container = st.sidebar.expander(
-            "annotation", icon=":material/settings:"
+            "annotation", icon=":material/format_ink_highlighter:"
         )
         tab_hist, tab_psize = annotation_config_container.tabs(
             [
@@ -743,12 +747,11 @@ def main() -> None:
 
     # Position sizing
     with tab_psize:
-        sizing_dict = position_sizing(default_atr=df["ATR"].max())
+        sizing_dict = position_sizing(default_atr=df["ATR"].max() if do_atr else 0.0)
         # TODO: plot sizing_dict's entry, stop, target
 
     # ETC container
-    # add Market Structure
-    if mkt_structure_int:
+    if mkt_structure_int:  # add Market Structure
         if len(df) > mkt_structure_int:
             str_mkts = market_classification(df, mkt_structure_int)
             mkts_badge_dict = {
@@ -760,6 +763,16 @@ def main() -> None:
                 f"market structure: {mkts_badge_dict[str_mkts]}",
                 help=f"{str_mkts} based on highs and lows computed from sliding window of {mkt_structure_int} bars",
             )
+    if do_atr:
+        atr_max = df["ATR"].max()
+        atr_pct = 100 * atr_max / df["close"].iloc[-1]
+        atr_color = (
+            "yellow" if atr_pct < 1.33 else "grey" if atr_pct < 2 else "blue"
+        )  # 100/ (1.33% * 1.5) ~ 5000
+        etc_dis_container.markdown(
+            f"ATR%: :{atr_color}-badge[{atr_pct:.2f}%]",
+            help=f"computed using max ATR of {atr_max:.2f}, current ATR is {df['ATR'].iloc[-1]:.2f}",
+        )
     if symbol.upper().endswith((".TO", ".VN")):
         etc_dis_container.caption(
             f"see {symbol.upper()} on [TradingView]({tv_url(symbol)})"
