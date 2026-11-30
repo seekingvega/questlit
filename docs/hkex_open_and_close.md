@@ -110,6 +110,10 @@ never take it back.
 
 - **Stage 1, Order Input Period:** ±15% from the previous closing price, both sides.
   Relaxed where there is no previous close — IPOs, and stocks resuming from suspension.
+  **On an ex-entitlement day the band is not relaxed but re-centred**: HKEX restates the
+  previous closing price as (previous close − distribution), and the ±15% is measured from
+  that adjusted figure. So a large distribution does not push fair value outside the band —
+  the band moves with it. Measured, not inferred: see the Due-bill note below.
 - **Stage 2, No-cancellation and Random Matching:** bounded by "the higher of the highest
   bid price and the lowest ask price recorded at the end of Order Input Period" (upper) and
   the lower of the same two (lower). If no buy and/or sell orders were recorded at 9:15,
@@ -273,10 +277,19 @@ argument disappears:
   funds. This is the opposite of TSXV, where most names are MOC-ineligible and the close is
   just the last board-lot sale. Closing-auction reasoning *does* transfer to Hong Kong
   microcaps; it does not transfer to Canadian ones.
-- **The ±15% / ±5% bands are hard rejects.** A gap larger than the band cannot be chased in
-  the auction at all. For a due-bill or large-distribution name — exactly the `/div-screen`
-  Hong Kong target — the ex-date drop can approach these limits, and part 3.4 then matters:
-  an aggressive resting order is cancelled rather than filled.
+- **The ±15% / ±5% bands are hard rejects — but an ex-date gap is not what trips them.**
+  A news-driven gap larger than the band cannot be chased in the auction at all, and part
+  3.4 then matters: an aggressive resting order is cancelled rather than filled. **A
+  large-distribution ex-date is the exception**, because §2.2's restatement moves the
+  reference price by the distribution before the band is applied. Measured: a Hong Kong
+  stock opened **77% below its unadjusted previous close** with no deferral and no halt,
+  which is impossible under a band struck off the raw prior close. The restatement
+  `hkex_adj = close(previous session) − prv_clo(ex session)` was read off the HKEX Daily
+  Quotations sheet and reproduced **to the cent** on two Brilliance China (1114) events —
+  HK$0.50 ex 2026-09-04 and HK$4.30 ex 2024-07-03. Note also that **Hong Kong has no
+  due-bill mechanism at any size**; the deferred-ex-date shape in
+  [special_dividend_screen.md](special_dividend_screen.md) §5 is Canadian and US only, so
+  "due-bill name" is the wrong label for an HKEX row.
 - **Dual counters are separate order books.** The FX contamination recorded in
   [special_dividend_screen.md](special_dividend_screen.md) §7 is a screening artifact; at
   the execution layer each counter auctions independently, so an IEP on the HKD counter
@@ -293,5 +306,8 @@ argument disappears:
   documentation and can halt a stock in the continuous session; it was not researched here.
 - **Short-selling tick rules are not covered**, beyond noting the POS enhancement allows
   short selling on designated securities with a tick rule referencing the previous close.
-- **No measurement.** As with the Toronto document, everything here is documented mechanism.
-  Nothing is measured against realised auction prints.
+- **Almost no measurement.** As with the Toronto document, everything here is documented
+  mechanism rather than realised auction prints — with one exception. The ex-date
+  restatement in §2.2 and part 5 *is* measured, against HKEX's own Daily Quotations sheets
+  and two Brilliance China events; `blog/exdiv_capture-202610.qmd` carries the working.
+  Those two bullets previously asserted the opposite and were corrected.
