@@ -24,11 +24,27 @@ regular $0.10 quarterly.
 |---|---|---|
 | Buy 400 @ 2.69 | 2026-08-26 | −$1,076 |
 | Sell 400 @ 2.62 | 2026-08-31 (ex-date) | +$1,048 |
-| Dividend 400 × 0.50 | pays 2026-09-15 | +$200 |
-| **Net** | | **≈ +$172** |
+| Dividend 400 × 0.50 | credited 2026-09-15 | +$197.08 |
+| **Net** | | **+$169.08** |
 
-The shares lost $28 while the dividend paid $200. That gap is the edge the
+The shares lost $28 while the dividend paid $197.08. That gap is the edge the
 `div/atr` filter is trying to find.
+
+**The dividend credited $197.08, not the nominal 400 × 0.50 = $200** — a 1.46%
+haircut, read from the TFSA activity feed rather than assumed. It should not be
+withholding tax: the account is registered and Orca is BVI-incorporated, which
+its own filings say carries none. Most likely a broker FX or handling fee.
+Unexplained, and worth asking Questrade — every `div/atr` figure in this
+document is a **nominal** amount, so a haircut of this size on every payment
+would quietly shave the edge on every row.
+
+**And read the rest of this trade before copying it.** The shares kept falling
+after the ex-date: 2.65 at the ex-close, 2.32 three sessions later. Measured
+against the last cum close the price took back 1.5x the distribution by T+3.
+The gain above came from the **run-up into** the ex-date, not from the dividend
+surviving the drop — see `blog/exdiv_capture-202610.qmd`, which measures 220
+such events and finds the price takes back 97% of a distribution above 25% of
+share price.
 
 ## 2. What DPS means
 
