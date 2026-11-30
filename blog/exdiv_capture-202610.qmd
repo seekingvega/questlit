@@ -247,11 +247,21 @@ The US opens at the fully-adjusted price and stays there. Canada and Hong Kong o
 
 The textbook explanation for Canada is Jakob and Ma: the NYSE repriced resting limit orders
 on the ex-day under its Rule 118 and the TSX does not, so Canadian books open stale.[^note-jakobma]
-**That explanation cannot hold for Hong Kong**, because HKEX has no good-till-cancelled
+Toronto has a second, more mechanical reason, which I only found by reading the exchange's
+own auction rules. The Calculated Opening Price is chosen by three tests in order — the
+price where the most shares can trade, then the price leaving the least imbalance, and
+**if still tied, the price closest to the previous day's close**.[^note-cop] On an ex-date
+that previous close is the *unadjusted*, cum-distribution price. On a thin Venture name
+with a sparse pre-open book — precisely this screen's universe — ties are common, and the
+tiebreak then anchors the open toward the un-dropped price. Nothing about trader behaviour
+is required; the auction does it.
+
+**Neither explanation can hold for Hong Kong**, because HKEX has no good-till-cancelled
 orders at all — every carry-forward in its rulebook is explicitly "of the same trading
-day", and the book is deleted nightly.[^note-sehk] Yet Hong Kong shows the same shape. So
-whatever produces it is not stale orders; bid-ask bounce is the surviving candidate, and
-nobody has corrected for it in their data or mine.
+day", and the book is deleted nightly[^note-sehk] — and because HKEX *does* restate its
+reference price on an ex-date, which is the opposite of Toronto's tiebreak. Yet Hong Kong
+shows the same shape. So whatever produces it is not stale orders; bid-ask bounce is the
+surviving candidate, and nobody has corrected for it in their data or mine.
 
 ::: {.callout-tip}
 ## takeaway
@@ -270,6 +280,35 @@ appears with no economics behind it. Graham/Michaely/Roberts re-measured on quot
 and their 0.89 became 0.94 — half the apparent edge was the measurement. I have not made
 that correction. **Read every number below 1.0 in this post as an upper bound on the real
 effect.**
+:::
+
+::: {.callout-warning}
+## the per-10-shares trap, and a check I can no longer run
+Mainland-incorporated Hong Kong issuers declare dividends "RMB x **per 10 shares**", and
+TradingView's `dividend_amount` carries that figure as though it were per share — inflating
+the distribution, and therefore the size bucket, **tenfold**.[^note-per10]
+
+Half my Hong Kong sample is immune by construction. The 77 events priced from HKEX's own
+Daily Quotations derive the distribution from two prices
+(`previous close − restated PRV. CLO.`), and HKEX has already divided down to a per-share
+reference because its ±15% band is quoted against a per-share order book. The declared
+figure never enters. The other 108 events, mined from Eastmoney bars, took the amount from
+TradingView and **are** exposed.
+
+Two of my 25 codes are PRC-incorporated: **2139 (Bank of Gansu)** and **8329 (Shenzhen
+Neptunus)**. 2139 shows the signature exactly — vendor data carries a 57% yield on a 248%
+payout ratio, which no bank under PRC capital rules pays.
+
+The headline tables survive a structural argument: a trapped event reads ≈0.10 and gets
+promoted into a *high* size bucket, where at ≥25% (n=28, mean 0.974, s.e. 0.013) it would
+sit roughly **13 standard deviations** below the mean. It is not in there, and the Hong Kong
+confidence interval could not be as tight as 0.788–0.942 with one in it.
+
+**But that is an inference, not a check.** The per-event verification needs the working
+dataset, and it is gone — the scratchpad was purged, HKEX's archive only reaches back about
+40 days, and Eastmoney has since IP-blocked me. So I cannot confirm 2139 was priced off the
+restatement rather than the vendor figure. I think the tables are clean; I can no longer
+prove it row by row.
 :::
 
 Other limits, stated plainly:
@@ -393,6 +432,15 @@ whatever the price fails to take back.
 Leg 2 is now well measured and it is thin: 0.974 at the sizes that matter, so about 2.6%
 of the distribution, and only in a registered account.
 
+There is a third thing to do with this finding, and it is defensive rather than
+speculative. If the price reliably takes back the distribution, then the ex-drop is a
+*hazard* to positions you already hold — Canadian exchanges do not adjust open stop orders
+for a dividend, so a stop sitting within the ex-drop gets taken out by arithmetic rather
+than by anything happening to the company, and a resting buy limit gets filled by the same
+non-event. My `/pre-open-checks` now screens both: held positions where
+`dividend ÷ ATR ≥ stop_atr`, and open buy limits where `close − dividend ≤ limit`. That is
+Canada-only, which is one more argument for getting a Hong Kong broker.
+
 **Leg 1 is where the money is supposed to be, and it behaves backwards from what you would
 guess.** For 13 events where I could pin the announcement date to a primary filing, measured
 from the announcement close to the last cum close:
@@ -441,6 +489,12 @@ still contingent.
 The ratio does not distinguish them (Ordinary 0.942, Special 0.930, n=17 — no signal). But
 the *risk* does, and on a liquid HK large-cap the spread is a fraction of ORC.B's. That is
 the better version of this trade, and I do not yet have a broker for it.
+
+One trap to clear first, and it bites exactly here: the per-10-shares declaration above
+**preferentially hits the largest, most liquid names** — the ones this variant is about. A
+mainland-incorporated issuer screening as a 27%-of-price special is usually an ordinary 2.7%
+interim with a decimal point in the wrong place. Read the EF001's `Dividend declared` line
+before believing any Hong Kong size figure.[^note-per10]
 
 ## The live one, and how it went
 
@@ -615,6 +669,20 @@ one just names the record date.
     Stock Price Behavior", *Financial Management* 34(3) 89–101. The TSX does not adjust
     resting limit orders on the ex-day; the NYSE did, under its Rule 118. (Publisher link
     omitted — it blocks non-browser clients.)
+
+[^note-cop]: The three COP tests, and the fact that previously booked GTC/GTD orders
+    participate in the opening auction, are from TMX's own trading guide as recorded in
+    [`docs/tsx_open_and_close.md` §2.1](https://github.com/seekingvega/questlit/blob/main/docs/tsx_open_and_close.md#21-calculated-opening-price-221).
+    That document also notes TMX tells holders to "verify all open orders each morning" —
+    which is the exchange saying, in its own words, that nothing is done to them overnight.
+
+[^note-per10]: [`docs/special_dividend_screen.md` §4](https://github.com/seekingvega/questlit/blob/main/docs/special_dividend_screen.md#4-where-the-rule-breaks),
+    item 9, and
+    [§7.5](https://github.com/seekingvega/questlit/blob/main/docs/special_dividend_screen.md#75-other-differences).
+    Worked example: Shenwan Hongyuan (6806) screened as a 27%-of-price special on
+    2026-11-02; its EF001 read "HKD 0.583871 per 10 share" — an ordinary 2.7% interim. The
+    adjacent FX trap for dual counters is
+    [§7.3](https://github.com/seekingvega/questlit/blob/main/docs/special_dividend_screen.md#73-dual-counters-corrupt-divatr).
 
 [^note-sehk]: SEHK *Rules of the Exchange*, Chapter 5 — [Chap_5_eng.pdf](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Rules-and-Forms-and-Fees/Rules/SEHK/Securities/Rules/Chap_5_eng.pdf).
     Rules 501I, 501L(4) and 501M(2)–(4): every unmatched order is "cancelled and deleted from
